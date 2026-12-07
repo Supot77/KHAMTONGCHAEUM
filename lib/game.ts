@@ -17,6 +17,8 @@ export type Game = {
   departedPlayers?:{id:string;name:string}[];
   submission?:{id:string;actorId:string;playerId:string;turn:number;roundId:string;text:string;remainingMs:number|null;until:number}|null;
   setsPerRound?:3|5;
+  randomStarter?:boolean;
+  starterId?:string|null;
   continuation?:{at:number;starterId:string;anchorId:string;word:string;loserId:string}|null;
   releasedWords?:{text:string;playerName:string}[];
   competition?:Competition; challenge?:Challenge|null; archiveWords?:Word[];
@@ -64,25 +66,52 @@ export function validateSyllables(word:string, value:unknown):string[] {
   return value as string[];
 }
 export function duplicates(previous:string[], current:string[]) { return [...new Set(current.filter(s=>previous.includes(s)))]; }
-export function createGame(code:string,mode:Mode,names:string[],hostHash:string,seconds:number,now=Date.now(),setsPerRound:unknown=5):Game {
+function randomUint32():number { return crypto.getRandomValues(new Uint32Array(1))[0]; }
+export function pickRandomStarter(game:Game,avoidId?:string|null,roll=()=>randomUint32()/4294967296):string {
+  const active=game.competition?.setComplete?game.players.map(p=>p.id):activeIds(game);
+  const eligible=game.players.filter(p=>active.includes(p.id));
+  if(!eligible.length)return game.players[0]?.id??'';
+  const pool=avoidId&&eligible.length>1?eligible.filter(p=>p.id!==avoidId):eligible;
+  const clamped=Math.max(0,Math.min(0.999999999,roll()));
+  return pool[Math.min(pool.length-1,Math.floor(clamped*pool.length))].id;
+}
+export function createGame(code:string,mode:Mode,names:string[],hostHash:string,seconds:number,now=Date.now(),setsPerRound:unknown=5,randomStarter:unknown=false):Game {
   if(!['shared','online'].includes(mode)) throw new Error('โหมดไม่ถูกต้อง');
   if(names.length<1||names.length>8||(mode==='shared'&&names.length<2)) throw new Error('เล่นเครื่องเดียวใช้ผู้เล่น 2–8 คน');
   if(setsPerRound!==3&&setsPerRound!==5)throw new Error('จำนวนเซ็ตต่อรอบต้องเป็น 3 หรือ 5');
+  if(typeof randomStarter!=='boolean')throw new Error('การตั้งค่าผู้เล่นเริ่มต้นไม่ถูกต้อง');
   const clean=names.map(validateName);
   if(new Set(clean).size!==clean.length) throw new Error('ชื่อผู้เล่นต้องไม่ซ้ำกัน');
   if(![0,15,30,45,60].includes(seconds)) throw new Error('เวลาต้องเป็น 15, 30, 45, 60 วินาที หรือปิดเวลา');
   const players=clean.map((name,i)=>({id:crypto.randomUUID(),name,tokenHash:i===0?hostHash:''}));
-  return {setsPerRound,roundNumber:0,result:null,reviews:{},code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
+  return {setsPerRound,randomStarter,starterId:null,roundNumber:0,result:null,reviews:{},code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
 }
 function deadline(game:Game,now:number) { return game.turnSeconds ? now+game.turnSeconds*1000:null; }
-export function startRound(game:Game,seed:{text:string;syllables:string[]},now=Date.now()) {
+export function startRound(game:Game,seed:{text:string;syllables:string[]},now=Date.now(),roll?:()=>number) {
   const text=validateWord(seed.text); const syllables=validateSyllables(text,seed.syllables);
   const previous=roundWords(game);const sameSet=Boolean(game.competition&&!game.competition.setComplete);
   prepareCompetition(game);
   if(sameSet)game.archiveWords=previous;
   game.roundNumber=game.competition!.round;game.submission=null;game.result=null;game.challenge=null;game.continuation=null;game.releasedWords=[];
   game.roundId=crypto.randomUUID(); game.chain=[{id:crypto.randomUUID(),text,playNumber:0,playerId:null,previousId:null,syllables,check:'valid',at:now}];
-  game.events=[]; game.turnIndex=nextActiveIndex(game,-1); game.turnNumber++; game.deadline=deadline(game,now); game.status='playing'; game.aiError=null;game.lease=null;game.nextCheckAt=0;game.notice=null;
+  game.events=[];
+  const active=activeIds(game);
+  let starterIndex=nextActiveIndex(game,-1);
+  let announcedRandom=false;
+  if(game.randomStarter){
+    const presetIndex=game.starterId&&active.includes(game.starterId)?game.players.findIndex(p=>p.id===game.starterId):-1;
+    if(presetIndex>=0)starterIndex=presetIndex;
+    else {
+      const chosenId=pickRandomStarter(game,null,roll);
+      const idx=game.players.findIndex(p=>p.id===chosenId);
+      if(idx>=0)starterIndex=idx;
+    }
+    announcedRandom=true;
+  }
+  game.turnIndex=starterIndex;
+  game.starterId=game.players[starterIndex]?.id??null;
+  game.turnNumber++; game.deadline=deadline(game,now); game.status='playing'; game.aiError=null;game.lease=null;game.nextCheckAt=0;
+  game.notice=announcedRandom&&game.players[starterIndex]?`สุ่มได้ ${game.players[starterIndex].name} เริ่มคำแรก`:null;
 }
 export function advanceTimeout(game:Game,now=Date.now()):boolean {
   expireSubmission(game,now);

@@ -20,6 +20,7 @@ export function removeRoomPlayer(game:Game,playerId:string,now:number){
   game.departedPlayers??=[];game.departedPlayers.push({id:leaving.id,name:leaving.name});
   game.players=game.players.filter(p=>p.id!==playerId);
   if(c)c.activeIds=c.activeIds.filter(id=>id!==playerId);
+  if(game.starterId===playerId)game.starterId=null;
   if(wasHost)game.hostId=game.players[0]?.id??'';
   const nextId=game.players.some(p=>p.id===currentId)?currentId:game.continuation?.starterId??c?.activeIds[0]??game.players[0]?.id;
   game.turnIndex=Math.max(0,game.players.findIndex(p=>p.id===nextId));

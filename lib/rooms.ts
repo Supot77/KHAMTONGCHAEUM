@@ -4,7 +4,8 @@ import { RoomUnavailableError } from './room-lifecycle.ts';
 import { advanceChallenge,openChallenge,debate,castVote,resolveChallenge } from './challenge.ts';
 import { validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
-import { createGame, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, resolveManually, appealReset } from './game.ts';
+import { createGame, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, resolveManually, appealReset } from './game.ts';
+import { activeIds } from './competition.ts';
 import type { Game } from './game.ts';
 import { AiError } from './gemini.ts';
 import type { LanguageProvider } from './gemini.ts';
@@ -24,7 +25,7 @@ export interface RoomStore extends DictionaryStore {
   cached(model:string,words:string[]):Promise<Record<string,string[]>>;
   cache(model:string,entries:Record<string,string[]>):Promise<void>;
 }
-export type Command={action:string;code?:string;token?:string;commandId?:string;name?:unknown;names?:unknown;mode?:unknown;seconds?:unknown;setsPerRound?:unknown;text?:unknown;turn?:unknown;wordId?:unknown;eventId?:unknown;manual?:unknown;syllables?:unknown;analysis?:unknown;proposalId?:unknown;actorId?:unknown;reason?:unknown;finish?:unknown;connected?:unknown;challengeId?:unknown;useModel?:unknown};
+export type Command={action:string;code?:string;token?:string;commandId?:string;name?:unknown;names?:unknown;mode?:unknown;seconds?:unknown;setsPerRound?:unknown;randomStarter?:unknown;text?:unknown;turn?:unknown;wordId?:unknown;eventId?:unknown;manual?:unknown;syllables?:unknown;analysis?:unknown;proposalId?:unknown;actorId?:unknown;reason?:unknown;finish?:unknown;connected?:unknown;challengeId?:unknown;useModel?:unknown};
 export async function tokenHash(token:unknown):Promise<string> {
   if(typeof token!=='string'||token.length<32||token.length>160)throw new Error('เซสชันไม่ถูกต้อง กรุณาเข้าห้องอีกครั้ง');
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
@@ -43,13 +44,13 @@ export class RoomService {
   }
   async command(command:Command) {
     const hash=await tokenHash(command.token);const now=this.clock();
-    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','appeal','lobby','review','confirmReview','challenge','debate','vote'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
+    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','appeal','lobby','review','confirmReview','challenge','debate','vote','pickStarter','starterMode'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
     if(command.action==='create') {
       const names=command.mode==='shared'&&Array.isArray(command.names)?command.names:[command.name];
       if(names.some(n=>typeof n!=='string'))throw new Error('กรุณาใส่ชื่อผู้เล่น');
       for(let i=0;i<8;i++){
         const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const bytes=crypto.getRandomValues(new Uint8Array(6));const code=Array.from(bytes,b=>alphabet[b%alphabet.length]).join('');
-        const game=createGame(code,command.mode==='shared'?'shared':'online',names as string[],hash,typeof command.seconds==='number'?command.seconds:30,now,command.setsPerRound===undefined?5:command.setsPerRound);
+        const game=createGame(code,command.mode==='shared'?'shared':'online',names as string[],hash,typeof command.seconds==='number'?command.seconds:30,now,command.setsPerRound===undefined?5:command.setsPerRound,command.randomStarter===undefined?false:command.randomStarter);
         if(await this.store.insert(game))return publicGame(game,0,game.hostId,now);
       }
       throw new Error('สร้างรหัสห้องไม่ได้ กรุณาลองอีกครั้ง');
@@ -102,20 +103,34 @@ export class RoomService {
       if(command.action==='challenge'){if(game.deadline!==null&&now>=game.deadline)throw new Error('หมดเวลาแล้ว กรุณารอผลเซ็ต');openChallenge(game,actor,String(command.wordId),Number(command.turn),command.reason,now);}
       if(command.action==='debate')debate(game,actor,command.text,command.finish===true,now);
       if(command.action==='vote')castVote(game,actor,command.connected,now);
-      if(['start','retry','end','reject','accept','appeal','lobby','confirmReview'].includes(command.action)&&!host)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
+      if(['start','retry','end','reject','accept','appeal','lobby','confirmReview','pickStarter','starterMode'].includes(command.action)&&!host)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
+      if(command.action==='starterMode'){
+        if(game.status!=='lobby')throw new Error('เปลี่ยนการสุ่มคนเริ่มได้ในหน้าห้องรอเท่านั้น');
+        if(typeof command.randomStarter!=='boolean')throw new Error('การตั้งค่าผู้เล่นเริ่มต้นไม่ถูกต้อง');
+        game.randomStarter=command.randomStarter;
+        if(!game.randomStarter)game.starterId=null;
+      }
+      if(command.action==='pickStarter'){
+        if(game.status!=='lobby')throw new Error('สุ่มผู้เล่นเริ่มต้นได้ในหน้าห้องรอเท่านั้น');
+        const eligible=game.competition?.setComplete?game.players.map(p=>p.id):activeIds(game);
+        if(eligible.length<2)throw new Error('ต้องมีผู้เล่นที่พร้อมอย่างน้อย 2 คนจึงจะสุ่มได้');
+        game.randomStarter=true;
+        game.starterId=pickRandomStarter(game,game.starterId);
+      }
       if(['reject','accept'].includes(command.action)){const word=game.chain.find(w=>w.id===command.wordId);if((word?.phaseId&&word.phaseId!==game.roundId)||(word?.playerId&&game.competition&&!game.competition.activeIds.includes(word.playerId)))throw new Error('คำจากช่วงก่อนหน้าให้ตรวจทานตอนจบเซ็ต');}
       if(command.action==='pass')skipTurn(game,player.id,now,Number(command.turn));
       if(command.action==='start'){
         if(openingRoundId&&game.roundId!==openingRoundId)throw new Error('การเริ่มเกมถูกยกเลิกหรือห้องเปลี่ยนแล้ว');
         if(game.status!=='lobby'&&game.status!=='ended')throw new Error('เกมเริ่มแล้ว');
         if(game.players.length<2)throw new Error('รอผู้เล่นอย่างน้อย 2 คน');
+        if(typeof command.randomStarter==='boolean'){game.randomStarter=command.randomStarter;if(!game.randomStarter)game.starterId=null;}
         game.manual=command.manual===true;
         if(game.manual){const text=validateWord(command.text);startRound(game,{text,syllables:[text.replace(/[^\p{L}\p{M}\p{N}]/gu,'')]},now);game.chain[0].manual=true;game.chain[0].syllables=null;}
         else {startRound(game,{text:opening!.text,syllables:opening!.analysis.syllables},now);game.chain[0].analysis=opening!.analysis;game.chain[0].analysisSource='database';}
       }
       if(command.action==='retry'){game.aiError=null;game.nextCheckAt=0;for(const w of roundWords(game))if(w.check==='error')w.check='pending';}
       if(command.action==='end'){game.submission=null;if(game.status!=='playing')throw new Error('ยังไม่ได้เริ่มเล่น');if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase)){game.challenge.phase='cancelled';game.challenge.deadline=null;}game.status='ended';game.deadline=null;}
-      if(command.action==='lobby'){game.submission=null;if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))game.challenge.phase='cancelled';game.roundId=crypto.randomUUID();game.status='lobby';game.deadline=null;game.lease=null;game.aiError=null;game.nextCheckAt=0;}
+      if(command.action==='lobby'){game.submission=null;if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))game.challenge.phase='cancelled';game.roundId=crypto.randomUUID();game.status='lobby';game.starterId=null;game.deadline=null;game.lease=null;game.aiError=null;game.nextCheckAt=0;}
       if(command.action==='reject'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว');if(!game.chain.some(w=>w.id===command.wordId&&w.playerId))throw new Error('ไม่พบคำที่ต้องการยกเลิก');rollback(game,String(command.wordId),'human',[],now);}
       if(command.action==='accept'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว');resolveManually(game,String(command.wordId),now,Array.isArray(command.syllables)?command.syllables as string[]:undefined);}
       if(command.action==='appeal'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว ให้ตรวจทานฐานคำแทน');appealReset(game,String(command.eventId),now);}
