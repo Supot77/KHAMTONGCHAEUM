@@ -12,6 +12,7 @@ const examples={
  'วิทยาลัย':['วิท','ท','ยา','ลัย'],'จิตวิทยา':['จิต','ต','วิท','ท','ยา'],
  'ประวัติศาสตร์':['ประ','วัติ','ศาสตร์'],'กรุงเทพมหานคร':['กรุง','เทพ','ม','หา','น','คร'],
  'มหาสมุทร':['ม','หา','ส','มุทร'],'โทรศัพท์':['โท','ร','ศัพท์'],
+ 'รัฐมนตรี':['รัฐ','ท','มน','ตรี'],
 };
 test('game units retain spelling while permitting a separately voiced boundary consonant',()=>{
  for(const [word,units] of Object.entries(examples))assert.deepEqual(validateSyllables(word,units),units);

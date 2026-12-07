@@ -42,6 +42,21 @@ export function validateName(input:unknown):string {
   if(name.length<1||name.length>20) throw new Error('ชื่อผู้เล่นต้องมี 1–20 ตัวอักษร');
   return name;
 }
+const ECHO_CLASSES: Record<string, string> = {
+  // แม่กก
+  ก: 'ก', ข: 'ก', ค: 'ก', ฆ: 'ก',
+  // แม่กด
+  ด: 'ดตท', จ: 'ดตท', ช: 'ดตท', ซ: 'ดตท', ฎ: 'ดตท', ฏ: 'ดตท', ฐ: 'ดตท', ฑ: 'ดตท', ฒ: 'ดตท', ต: 'ดตท', ถ: 'ดตท', ท: 'ดตท', ธ: 'ดตท', ศ: 'ดตท', ษ: 'ดตท', ส: 'ดตท',
+  // แม่กบ
+  บ: 'บพ', ป: 'บพ', พ: 'บพ', ฟ: 'บพ', ภ: 'บพ',
+  // แม่กน
+  น: 'น', ณ: 'น', ญ: 'น', ร: 'น', ล: 'น', ฬ: 'น',
+};
+function canEchoConsonant(prevChar: string, echoPart: string): boolean {
+  if (prevChar === echoPart) return true;
+  const allowed = ECHO_CLASSES[prevChar];
+  return Boolean(allowed && allowed.includes(echoPart));
+}
 export function validateSyllables(word:string, value:unknown):string[] {
   const written=word.replace(/[^\p{L}\p{M}\p{N}]/gu,'');
   const invalid=()=>new Error('ผลแบ่งพยางค์ไม่ตรงรูปเขียนเดิม กรุณาตรวจด้วยผู้เล่นหรือลองใหม่');
@@ -57,7 +72,7 @@ export function validateSyllables(word:string, value:unknown):string[] {
       const part=value[i] as string,next=new Map<string,{offset:number;echo:boolean}>();
       for(const state of states){
         if(written.startsWith(part,state.offset))next.set(`${state.offset+part.length}:0`,{offset:state.offset+part.length,echo:false});
-        if(!state.echo&&i>0&&state.offset>0&&state.offset<written.length&&/^[ก-ฮ]$/u.test(part)&&value[i-1].endsWith(part)&&written[state.offset-1]===part)next.set(`${state.offset}:1`,{offset:state.offset,echo:true});
+        if(!state.echo&&i>0&&state.offset>0&&state.offset<written.length&&/^[ก-ฮ]$/u.test(part)&&canEchoConsonant(written[state.offset-1],part))next.set(`${state.offset}:1`,{offset:state.offset,echo:true});
       }
       states=[...next.values()];if(!states.length)throw invalid();
     }
