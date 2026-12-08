@@ -30,7 +30,10 @@ export function resolveChallenge(game:Game,connected:boolean,by:'vote'|'model',r
 }
 function finishVote(game:Game,now:number){
   const c=game.challenge!;const votes=Object.values(c.votes),yes=votes.filter(Boolean).length,no=votes.length-yes;
-  if(yes===no){c.phase='judging';c.deadline=null;game.nextCheckAt=0;game.aiError=null;}
+  if(yes===no){
+    const reason=votes.length===0?'ไม่มีผู้โหวต ให้ถือว่าคำเชื่อมกัน':`เสียงเท่ากัน (${yes} ต่อ ${no}) ให้ถือว่าคำเชื่อมกัน`;
+    resolveChallenge(game,true,'vote',reason,now);
+  }
   else resolveChallenge(game,yes>no,'vote',`เชื่อม ${yes} เสียง · ไม่เชื่อม ${no} เสียง`,now);
 }
 export function advanceChallenge(game:Game,now:number):boolean{

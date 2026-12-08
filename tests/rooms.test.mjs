@@ -99,8 +99,8 @@ test('online guest can propose but only host can update the shared dictionary',a
  await service.review(host.code,host.token,wordId,proposalId);await service.command(cmd('confirmReview',{...host,wordId,proposalId}));assert.equal(store.facts['ปลา'].source,'players');
 });
 
-test('tie invokes model only after votes, even with manual word checks; online actor spoofing fails',async()=>{
- let judgeCalls=0;const provider=basicProvider();provider.judgeConnection=async input=>{judgeCalls++;assert.equal(input.previous,'ทะเล');assert.equal(input.word,'ปลา');return {connected:true,reason:'ปลาอยู่ในทะเล'};};
+test('tie resolves by player vote without invoking model; online actor spoofing fails',async()=>{
+ let judgeCalls=0;const provider=basicProvider();provider.judgeConnection=async()=>{judgeCalls++;throw new Error('should not call model');};
  const store=new MemoryStore(),service=new RoomService(store,provider,()=>1000),keys=Array.from({length:4},token);
  const created=await service.command(cmd('create',{mode:'online',name:'คน0',token:keys[0]}));
  const auth=i=>({code:created.code,token:keys[i]});for(let i=1;i<4;i++)await service.command(cmd('join',{...auth(i),name:`คน${i}`}));
@@ -108,10 +108,10 @@ test('tie invokes model only after votes, even with manual word checks; online a
  await assert.rejects(()=>service.command(cmd('challenge',{...auth(1),actorId:ids[2],wordId,turn:r.turnNumber,reason:'ไม่เชื่อม'})),/ชาเลนจ์ไม่ได้/);
  r=await service.command(cmd('challenge',{...auth(2),wordId,turn:r.turnNumber,reason:'ไม่เชื่อมอย่างไร'}));
  await assert.rejects(()=>service.command(cmd('vote',{...auth(1),challengeId:'stale-challenge',connected:true})),/ชาเลนจ์เปลี่ยนแล้ว/);
-+ await service.command(cmd('debate',{challengeId:r.challenge.id,...auth(0),text:'ปลาอยู่ทะเล',finish:true}));await service.command(cmd('debate',{challengeId:r.challenge.id,...auth(2),text:'ขอโหวต',finish:true}));assert.equal(judgeCalls,0);
- await service.command(cmd('vote',{challengeId:r.challenge.id,...auth(1),connected:true}));r=await service.command(cmd('vote',{challengeId:r.challenge.id,...auth(3),connected:false}));assert.equal(r.challenge.phase,'judging');
- await service.check(created.code,keys[0]);r=await service.command({action:'read',...auth(0)});assert.equal(judgeCalls,1);assert.equal(r.challenge.result.by,'model');assert.equal(r.result.loserId,ids[2]);assert.equal(r.players[0].score,3);
- await service.check(created.code,keys[0]);assert.equal(judgeCalls,1);
+ await service.command(cmd('debate',{challengeId:r.challenge.id,...auth(0),text:'ปลาอยู่ทะเล',finish:true}));await service.command(cmd('debate',{challengeId:r.challenge.id,...auth(2),text:'ขอโหวต',finish:true}));assert.equal(judgeCalls,0);
+ await service.command(cmd('vote',{challengeId:r.challenge.id,...auth(1),connected:true}));r=await service.command(cmd('vote',{challengeId:r.challenge.id,...auth(3),connected:false}));
+ assert.equal(r.challenge.phase,'resolved');assert.equal(r.challenge.result.by,'vote');assert.equal(r.result.loserId,ids[2]);assert.equal(r.players[0].score,3);
+ await service.check(created.code,keys[0]);assert.equal(judgeCalls,0);
 });
 
 test('uncertain classifications stay reviewable without repeatedly consuming model tokens',async()=>{

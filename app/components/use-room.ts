@@ -39,8 +39,8 @@ export function useRoom(autoCheck=true){
     return()=>clearTimeout(timer);
   },[session,game,refresh]);
   useEffect(()=>{
-    if(!autoCheck||!game||!session||(!provider?.configured&&game.status!=='starting')||(game.manual&&game.challenge?.phase!=='judging')||checking.current)return;
-    if(game.status!=='starting'&&!game.needsCheck&&game.challenge?.phase!=='judging')return;
+    if(!autoCheck||!game||!session||(!provider?.configured&&game.status!=='starting')||game.manual||checking.current)return;
+    if(game.status!=='starting'&&!game.needsCheck)return;
     if(game.serverNow<game.nextCheckAt)return;
     if(Date.now()-lastCheck.current<1500)return;
     lastCheck.current=Date.now();

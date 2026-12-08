@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Flag, MessageCircle, Vote, LoaderCircle } from 'lucide-react';
+import { Flag, MessageCircle, Vote } from 'lucide-react';
 import { playerName } from '@/lib/player-name';
 import type { PublicGame } from '@/lib/game';
 
@@ -204,16 +204,9 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
               <p>เจ้าของคำและผู้ชาเลนจ์ไม่มีสิทธิ์โหวต</p>
             )}
             <small>
-              ผลโหวตจะเปิดเมื่อตัดสิน หากเสมอหรือไม่มีเสียงให้โมเดลช่วยตัดสิน
+              ผลโหวตจะเปิดเมื่อตัดสิน หากเสียงเท่ากันหรือไม่มีเสียง ให้ถือว่าคำเชื่อมกัน (ตัดสินโดยผู้เล่น ไม่ใช้โมเดล)
             </small>
           </div>
-        )}
-
-        {challenge.phase === 'judging' && (
-          <p className="challenge-phase">
-            <LoaderCircle className="spin" size={18} aria-hidden="true" />{' '}
-            เสียงเท่ากันหรือไม่มีเสียง โมเดลกำลังช่วยตัดสิน
-          </p>
         )}
 
         {challenge.result && (
@@ -223,12 +216,7 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
               {name(challenge.result.winnerId)} ได้ 2 แต้ม
             </strong>
             <p>{challenge.result.reason}</p>
-            <small>
-              ตัดสินโดย
-              {challenge.result.by === 'model'
-                ? 'โมเดล (โหวตเสมอหรือไม่มีเสียง)'
-                : 'เสียงโหวต'}
-            </small>
+            <small>ตัดสินโดยเสียงโหวตของผู้เล่น</small>
           </div>
         )}
 

@@ -1,7 +1,7 @@
 import type {DictionaryStore} from './dictionary.ts';
 import {removeRoomPlayer} from './leave-room.ts';
 import { RoomUnavailableError } from './room-lifecycle.ts';
-import { advanceChallenge,openChallenge,debate,castVote,resolveChallenge } from './challenge.ts';
+import { advanceChallenge,openChallenge,debate,castVote } from './challenge.ts';
 import { validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
 import { createGame, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, resolveManually, appealReset } from './game.ts';
@@ -265,26 +265,21 @@ export class RoomService {
   }
   async check(code:string,token:string) {
     const hash=await tokenHash(token);const now=this.clock();
-    let job:{id:string;roundId:string;seed:boolean;words:{id:string;text:string}[];judgeId?:string}|undefined;
+    let job:{id:string;roundId:string;seed:boolean;words:{id:string;text:string}[]}|undefined;
     // No read-only busy request writes to the database. Claim only after finding actual work.
     await this.hydrateCached(code,hash);
     const existing=await this.store.read(code);if(!existing)throw new RoomUnavailableError();
     if(!existing.game.players.some(p=>p.tokenHash===hash))throw new Error('คุณไม่ได้อยู่ในห้องนี้');
-    const ready=(g:Game)=>(g.status==='starting'||this.provider.configured)&&g.nextCheckAt<=now&&(!g.lease||g.lease.until<=now)&&((g.status==='playing'&&g.challenge?.phase==='judging')||(!g.manual&&(g.status==='starting'||(['playing','ended'].includes(g.status)&&analysisCandidates(g).some(needsAnalysis)))));
+    const ready=(g:Game)=>(g.status==='starting'||this.provider.configured)&&g.nextCheckAt<=now&&(!g.lease||g.lease.until<=now)&&(!g.manual&&(g.status==='starting'||(['playing','ended'].includes(g.status)&&analysisCandidates(g).some(needsAnalysis))));
     if(!ready(existing.game))return {checked:false};
     await this.mutate(code,game=>{
       job=undefined;if(!ready(game))return;
       const id=crypto.randomUUID();game.lease={id,roundId:game.roundId,until:now+65000};
-      job={id,roundId:game.roundId,seed:game.status==='starting',judgeId:game.challenge?.phase==='judging'?game.challenge.id:undefined,words:game.challenge?.phase==='judging'?[]:analysisCandidates(game).slice(0,6).map(w=>({id:w.id,text:w.text}))};
+      job={id,roundId:game.roundId,seed:game.status==='starting',words:analysisCandidates(game).slice(0,6).map(w=>({id:w.id,text:w.text}))};
     });
     if(!job)return {checked:false};const claimed=job;
     try {
-      if(claimed.judgeId){
-        const state=await this.store.read(code),c=state?.game.challenge;
-        if(!c||c.id!==claimed.judgeId||c.phase!=='judging')return {checked:false};
-        const result=await this.provider.judgeConnection({previous:c.previous,word:c.word,opening:c.opening,ownerArgument:c.ownerArgument,challengerArgument:c.challengerArgument});
-        await this.mutate(code,game=>{if(game.roundId!==claimed.roundId||game.lease?.id!==claimed.id)return;if(game.challenge?.id===claimed.judgeId)resolveChallenge(game,result.connected,'model',result.reason,this.clock());game.lease=null;game.aiError=null;});
-      }else if(claimed.seed){
+      if(claimed.seed){
         const seed=await this.store.randomNoun();if(!seed)throw new Error('ฐานคำยังไม่มีคำนามที่ใช้ได้');
         await this.mutate(code,game=>{if(game.roundId!==claimed.roundId||game.lease?.id!==claimed.id||game.status!=='starting')return;startRound(game,{text:seed.text,syllables:seed.analysis.syllables},this.clock());game.chain[0].analysis=seed.analysis;game.chain[0].analysisSource='database';});
       } else {
@@ -322,7 +317,7 @@ export class RoomService {
       }
       return {checked:true};
     }catch(error){
-      const message=claimed.judgeId?'กรรมการโมเดลยังไม่พร้อม ชาเลนจ์ยังไม่ตัดสิน ให้เจ้าของห้องลองใหม่':error instanceof Error?error.message:'ตรวจคำไม่ได้ชั่วคราว';
+      const message=error instanceof Error?error.message:'ตรวจคำไม่ได้ชั่วคราว';
       await this.mutate(code,game=>{
         if(game.roundId!==claimed.roundId||game.lease?.id!==claimed.id)return;
         game.lease=null;game.aiError=message;game.nextCheckAt=this.clock()+(error instanceof AiError?error.retryAfter:30000);

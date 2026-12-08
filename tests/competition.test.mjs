@@ -45,8 +45,7 @@ test('disconnected verdict gives challenger two bonus points and eliminates owne
  const g=setup(3);challenge(g);const [owner,voter,challenger]=g.players.map(p=>p.id);debate(g,owner,'คำชี้แจง',true,3000);debate(g,challenger,'คำโต้แย้ง',true,4000);castVote(g,voter,false,5000);
  assert.equal(g.result.loserId,owner);assert.equal(g.competition.totals[challenger],3);assert.equal(g.challenge.result.connected,false);
 });
-test('60/60/30 deadlines advance from server time; no votes and ties request model only',()=>{
- const g=setup();challenge(g);advanceChallenge(g,62000);assert.equal(g.challenge.phase,'challenger');advanceChallenge(g,122000);assert.equal(g.challenge.phase,'vote');advanceChallenge(g,152000);assert.equal(g.challenge.phase,'judging');assert.equal(g.status,'playing');
- resolveChallenge(g,true,'model','ปลาอาศัยในทะเล',153000);assert.equal(g.challenge.result.by,'model');assert.equal(g.status,'ended');
- const h=setup();challenge(h);debate(h,h.players[0].id,'ชี้แจง',true,3000);debate(h,h.players[2].id,'โต้แย้ง',true,4000);castVote(h,h.players[1].id,true,5000);castVote(h,h.players[3].id,false,5000);assert.equal(h.challenge.phase,'judging');assert.equal(h.status,'playing');
+test('60/60/30 deadlines advance from server time; no votes and ties resolve by player vote rules without model',()=>{
+ const g=setup();challenge(g);advanceChallenge(g,62000);assert.equal(g.challenge.phase,'challenger');advanceChallenge(g,122000);assert.equal(g.challenge.phase,'vote');advanceChallenge(g,152000);assert.equal(g.challenge.phase,'resolved');assert.equal(g.challenge.result.by,'vote');assert.equal(g.challenge.result.connected,true);assert.equal(g.status,'ended');
+ const h=setup();challenge(h);debate(h,h.players[0].id,'ชี้แจง',true,3000);debate(h,h.players[2].id,'โต้แย้ง',true,4000);castVote(h,h.players[1].id,true,5000);castVote(h,h.players[3].id,false,5000);assert.equal(h.challenge.phase,'resolved');assert.equal(h.challenge.result.by,'vote');assert.equal(h.challenge.result.connected,true);assert.equal(h.status,'ended');
 });
