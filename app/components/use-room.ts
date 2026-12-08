@@ -32,6 +32,13 @@ export function useRoom(autoCheck=true){
   },[refresh,refreshProvider]);
   useEffect(()=>{if(!session)return;const visible=()=>{if(document.visibilityState==='visible'){lastPresence.current=0;void refresh();}};document.addEventListener('visibilitychange',visible);const timer=setInterval(()=>{void refresh();},1000);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',visible);};},[session,refresh]);
   useEffect(()=>{
+    const targetAt=game?.startCountdown?.at??game?.continuation?.at;
+    if(!session||!game||!targetAt)return;
+    const delay=Math.max(40,targetAt-game.serverNow+30);
+    const timer=setTimeout(()=>{void refresh();},delay);
+    return()=>clearTimeout(timer);
+  },[session,game,refresh]);
+  useEffect(()=>{
     if(!autoCheck||!game||!session||(!provider?.configured&&game.status!=='starting')||(game.manual&&game.challenge?.phase!=='judging')||checking.current)return;
     if(game.status!=='starting'&&!game.needsCheck&&game.challenge?.phase!=='judging')return;
     if(game.serverNow<game.nextCheckAt)return;

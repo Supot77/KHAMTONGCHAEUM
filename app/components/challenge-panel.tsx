@@ -252,7 +252,14 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
   return (
     <details className="challenge-open">
       <summary>
-        <Flag size={16} aria-hidden="true" /> ชาเลนจ์ความเชื่อมโยงของคำล่าสุด
+        <span className="challenge-open-label">
+          <Flag size={18} aria-hidden="true" />
+          <span>
+            <strong>สงสัยว่า “{last.text}” ไม่เชื่อมกัน?</strong>
+            <small>กดเพื่อเปิดชาเลนจ์ให้เพื่อนในวงโหวต (ชนะได้ +2 แต้ม)</small>
+          </span>
+        </span>
+        <span className="challenge-trigger-pill">ชาเลนจ์คำนี้</span>
       </summary>
       <form
         onSubmit={(e) => {

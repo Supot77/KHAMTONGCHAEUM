@@ -365,6 +365,7 @@ export function GameBoard({
                     manual,
                     text: seed,
                     randomStarter,
+                    countdown: true,
                   })
                 }
               >
@@ -439,7 +440,7 @@ export function GameBoard({
     <main id="main-content" className="play-layout">
       <ContinuationCountdown game={game} now={now + serverOffset.current} />
 
-      <aside className="players-panel" inert={Boolean(game.continuation)}>
+      <aside className="players-panel" inert={Boolean(game.continuation || game.startCountdown)}>
         <div className="panel-heading">
           <h2>เพื่อนในวง</h2>
           <span className="count-pill">{game.players.length}</span>
@@ -469,6 +470,9 @@ export function GameBoard({
                 {p.score}
                 <small>แต้มสะสม</small>
               </span>
+              {game.status === 'playing' && p.id === current?.id && (
+                <span className="turn-pill">ถึงตา</span>
+              )}
             </div>
           ))}
         </div>
@@ -552,7 +556,7 @@ export function GameBoard({
         </div>
       </aside>
 
-      <section className="board-main" inert={Boolean(game.continuation)}>
+      <section className="board-main" inert={Boolean(game.continuation || game.startCountdown)}>
         <div className="board-topline">
           <span className="live-chip">
             <span className="small-dot green" aria-hidden="true" />
@@ -811,7 +815,10 @@ export function GameBoard({
         />
 
         {game.status === 'playing' && (
-          <div className={`submit-area ${!isTurn ? 'waiting-turn' : ''}`}>
+          <div
+            key={isTurn ? `turn-${game.turnNumber}` : 'waiting'}
+            className={`submit-area ${isTurn ? 'is-your-turn' : 'waiting-turn'}`}
+          >
             <div className="your-turn">
               <span
                 className={`avatar small-avatar color-${game.turnIndex % 4}`}
@@ -821,11 +828,13 @@ export function GameBoard({
               </span>
               <strong>
                 {isTurn
-                  ? `ตาของ ${current?.name}`
+                  ? share
+                    ? `ถึงตาของคุณแล้ว (${current?.name})`
+                    : `ถึงตาของ ${current?.name} แล้ว`
                   : `รอ ${current?.name} เชื่อมคำ`}
               </strong>
-              <span>
-                {isTurn ? 'คิดคำได้แล้ว ส่งได้เลย' : 'ตาถัดไปอาจเป็นคุณ'}
+              <span className={isTurn ? 'your-turn-pill' : undefined}>
+                {isTurn ? 'พิมพ์คำเลย' : 'ตาถัดไปอาจเป็นคุณ'}
               </span>
             </div>
 
@@ -946,7 +955,7 @@ export function GameBoard({
         <RoundReview game={game} busy={busy} send={send} />
       </section>
 
-      <aside className="history-panel" inert={Boolean(game.continuation)}>
+      <aside className="history-panel" inert={Boolean(game.continuation || game.startCountdown)}>
         <div className="panel-heading">
           <h2>
             <RotateCcw size={16} aria-hidden="true" /> คำที่รีเซ็ต

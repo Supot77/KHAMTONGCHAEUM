@@ -11,6 +11,12 @@ export function removeRoomPlayer(game:Game,playerId:string,now:number){
     if(game.status==='playing')finishRound(game,playerId,'leave',now);
     else eliminate(game,playerId);
   }
+  if(game.startCountdown){
+    if(c?.setComplete||game.players.length<=1)game.startCountdown=null;
+    else if(game.startCountdown.starterId===playerId){
+      const next=nextActiveIndex(game,game.players.findIndex(p=>p.id===playerId));game.startCountdown.starterId=game.players[next].id;
+    }
+  }
   if(game.continuation){
     if(c?.setComplete)game.continuation=null;
     else if(game.continuation.starterId===playerId){

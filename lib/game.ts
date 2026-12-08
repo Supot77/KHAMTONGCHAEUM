@@ -13,12 +13,14 @@ export type Review = {id:string; wordId:string; playerId:string; analysis:WordAn
 export type RoundResult = {loserId:string;reason:'duplicate'|'not_noun'|'human'|'timeout'|'surrender'|'challenge'|'leave';at:number};
 export const SUBMISSION_GRACE_MS=3000;
 export const SUBMISSION_LEASE_MS=35000;
+export const START_COUNTDOWN_MS=3000;
 export type Game = {
   departedPlayers?:{id:string;name:string}[];
   submission?:{id:string;actorId:string;playerId:string;turn:number;roundId:string;text:string;remainingMs:number|null;until:number}|null;
   setsPerRound?:3|5;
   randomStarter?:boolean;
   starterId?:string|null;
+  startCountdown?:{at:number;starterId:string}|null;
   continuation?:{at:number;starterId:string;anchorId:string;word:string;loserId:string}|null;
   releasedWords?:{text:string;playerName:string}[];
   competition?:Competition; challenge?:Challenge|null; archiveWords?:Word[];
@@ -99,15 +101,15 @@ export function createGame(code:string,mode:Mode,names:string[],hostHash:string,
   if(new Set(clean).size!==clean.length) throw new Error('ชื่อผู้เล่นต้องไม่ซ้ำกัน');
   if(![0,15,30,45,60].includes(seconds)) throw new Error('เวลาต้องเป็น 15, 30, 45, 60 วินาที หรือปิดเวลา');
   const players=clean.map((name,i)=>({id:crypto.randomUUID(),name,tokenHash:i===0?hostHash:''}));
-  return {setsPerRound,randomStarter,starterId:null,roundNumber:0,result:null,reviews:{},code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
+  return {setsPerRound,randomStarter,starterId:null,startCountdown:null,roundNumber:0,result:null,reviews:{},code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
 }
 function deadline(game:Game,now:number) { return game.turnSeconds ? now+game.turnSeconds*1000:null; }
-export function startRound(game:Game,seed:{text:string;syllables:string[]},now=Date.now(),roll?:()=>number) {
+export function startRound(game:Game,seed:{text:string;syllables:string[]},now=Date.now(),roll?:()=>number,withCountdown=false) {
   const text=validateWord(seed.text); const syllables=validateSyllables(text,seed.syllables);
   const previous=roundWords(game);const sameSet=Boolean(game.competition&&!game.competition.setComplete);
   prepareCompetition(game);
   if(sameSet)game.archiveWords=previous;
-  game.roundNumber=game.competition!.round;game.submission=null;game.result=null;game.challenge=null;game.continuation=null;game.releasedWords=[];
+  game.roundNumber=game.competition!.round;game.submission=null;game.result=null;game.challenge=null;game.continuation=null;game.startCountdown=null;game.releasedWords=[];
   game.roundId=crypto.randomUUID(); game.chain=[{id:crypto.randomUUID(),text,playNumber:0,playerId:null,previousId:null,syllables,check:'valid',at:now}];
   game.events=[];
   const active=activeIds(game);
@@ -125,18 +127,35 @@ export function startRound(game:Game,seed:{text:string;syllables:string[]},now=D
   }
   game.turnIndex=starterIndex;
   game.starterId=game.players[starterIndex]?.id??null;
-  game.turnNumber++; game.deadline=deadline(game,now); game.status='playing'; game.aiError=null;game.lease=null;game.nextCheckAt=0;
+  game.turnNumber++;
+  if(withCountdown){
+    game.startCountdown={at:now+START_COUNTDOWN_MS,starterId:game.starterId??''};
+    game.deadline=null;
+  }else{
+    game.deadline=deadline(game,now);
+  }
+  game.status='playing'; game.aiError=null;game.lease=null;game.nextCheckAt=0;
   game.notice=announcedRandom&&game.players[starterIndex]?`สุ่มได้ ${game.players[starterIndex].name} เริ่มคำแรก`:null;
+}
+export function advanceStartCountdown(game:Game,now=Date.now()):boolean {
+  const next=game.startCountdown;
+  if(game.status!=='playing'||!next||now<next.at)return false;
+  game.startCountdown=null;
+  game.deadline=deadline(game,next.at);
+  return true;
 }
 export function advanceTimeout(game:Game,now=Date.now()):boolean {
   expireSubmission(game,now);
-  if(game.submission)return false;
+  advanceStartCountdown(game,now);
+  if(game.submission||game.startCountdown)return false;
   if(game.status!=='playing'||(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))||game.deadline===null||now<game.deadline+SUBMISSION_GRACE_MS) return false;
   finishRound(game,game.players[game.turnIndex].id,'timeout',now);
   game.notice=`${game.players[game.turnIndex].name} หมดเวลา — ตกรอบจากเซ็ตนี้`;return true;
 }
 export function assertTurn(game:Game,actorId:string,expectedTurn:number,now:number,graceMs=0) {
+  advanceStartCountdown(game,now);
   if(game.status!=='playing') throw new Error('รอให้เริ่มเกมก่อน');
+  if(game.startCountdown) throw new Error('กำลังนับถอยหลัง เตรียมตัวเริ่มเกม');
   if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))throw new Error('กำลังชาเลนจ์ รอผลก่อนต่อคำ');
   if(game.submission)throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
   if(game.deadline!==null&&now>=game.deadline+graceMs) throw new Error('หมดเวลาแล้ว รออัปเดตตาปัจจุบัน');
@@ -241,7 +260,7 @@ export function publicGame(game:Game,revision:number,youId:string,now=Date.now()
   const reviewing=game.status==='ended'&&!game.continuation;
   const challenge=game.challenge;
   const publicChallenge=challenge?(({votes,...rest})=>({...rest,votesCast:Object.keys(votes).length,votedIds:Object.keys(votes),youVote:votes[youId]??null, tally:['resolved','judging'].includes(challenge.phase)?{yes:Object.values(votes).filter(Boolean).length,no:Object.values(votes).filter(v=>!v).length}:null}))(challenge):null;
-  return {...safe,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
+  return {...safe,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:game.startCountdown?[]:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
 }
 export type PublicGame = ReturnType<typeof publicGame>;
 
@@ -260,7 +279,7 @@ export function finishRound(game:Game,loserId:string,reason:RoundResult['reason'
   if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase)){game.challenge.phase='cancelled';game.challenge.deadline=null;}
   if(!game.competition)prepareCompetition(game);
   eliminate(game,loserId);
-  game.submission=null;game.result={loserId,reason,at:now};game.status='ended';game.deadline=null;game.turnNumber++;
+  game.submission=null;game.result={loserId,reason,at:now};game.status='ended';game.deadline=null;game.startCountdown=null;game.turnNumber++;
   game.continuation=null;
   if(!game.competition!.setComplete){
     const rejected=reason==='challenge'&&game.challenge?.result?.connected===false?game.challenge.wordId:null;

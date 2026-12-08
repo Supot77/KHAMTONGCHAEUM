@@ -1542,6 +1542,17 @@ input[type='checkbox'] {
   color: var(--color-muted);
 }
 
+.turn-pill {
+  background: var(--color-violet);
+  color: var(--color-violet-ink);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .score-rules {
   list-style: none;
   margin: var(--space-4) 0 0;
@@ -1800,6 +1811,15 @@ input[type='checkbox'] {
   margin-top: var(--space-6);
 }
 
+.submit-area.is-your-turn {
+  padding: var(--space-4);
+  background: var(--color-soft);
+  border: 2px solid var(--color-violet);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 0 var(--color-card-lip);
+  animation: turnHighlight var(--duration-normal) var(--ease-out) both;
+}
+
 .your-turn {
   display: flex;
   align-items: center;
@@ -1811,10 +1831,25 @@ input[type='checkbox'] {
   font-size: 15px;
 }
 
+.submit-area.is-your-turn .your-turn > strong {
+  color: var(--color-violet-dark);
+  font-size: 16px;
+}
+
 .your-turn > span:last-child {
   margin-left: auto;
   color: var(--color-muted);
   font-size: 13px;
+}
+
+.your-turn > .your-turn-pill {
+  background: var(--color-violet);
+  color: var(--color-violet-ink);
+  font-size: 12px;
+  font-weight: 700;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
 }
 
 .small-avatar {
@@ -2202,14 +2237,69 @@ input[type='checkbox'] {
   font-weight: 600;
 }
 
+.challenge-open {
+  margin: var(--space-5) 0;
+  padding: var(--space-4);
+  border: 1.5px solid var(--color-warn-border);
+  border-radius: var(--radius-md);
+  background: var(--color-warn-bg);
+}
+
 .challenge-open summary {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-3);
   align-items: center;
+  justify-content: space-between;
   cursor: pointer;
   font-size: 14px;
-  font-weight: 600;
   min-height: 44px;
+  list-style: none;
+}
+
+.challenge-open summary::-webkit-details-marker {
+  display: none;
+}
+
+.challenge-open-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--color-warn-ink);
+}
+
+.challenge-open-label strong {
+  display: block;
+  font-size: 14px;
+  color: var(--color-ink);
+}
+
+.challenge-open-label small {
+  display: block;
+  font-size: 12px;
+  color: var(--color-warn-ink);
+}
+
+.challenge-trigger-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-warn-border);
+  color: var(--color-warn-ink);
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.challenge-open[open] .challenge-trigger-pill {
+  background: var(--color-warn-ink);
+  color: var(--color-surface);
+  border-color: var(--color-warn-ink);
 }
 
 .challenge-open form {
@@ -2415,6 +2505,17 @@ input[type='checkbox'] {
   border-radius: var(--radius-xs);
   background: var(--color-danger-bg);
   color: var(--color-danger-ink);
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: var(--space-4);
+}
+
+.continuation-ready {
+  display: inline-block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-xs);
+  background: var(--color-soft);
+  color: var(--color-violet-dark);
   font-weight: 600;
   font-size: 14px;
   margin-bottom: var(--space-4);
@@ -3241,6 +3342,17 @@ input[type='checkbox'] {
   }
 }
 
+@keyframes turnHighlight {
+  from {
+    opacity: 0.85;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes urgentPulse {
   0%,
   100% {
@@ -3598,6 +3710,15 @@ input[type='checkbox'] {
     padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
     background: var(--color-paper);
     border-top: 1px solid var(--color-line);
+  }
+
+  .submit-area.is-your-turn {
+    background: var(--color-soft);
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .word-form {
