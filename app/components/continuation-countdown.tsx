@@ -1,4 +1,5 @@
 'use client';
+import { describeElimination } from '@/lib/elimination-reason';
 import { playerName } from '@/lib/player-name';
 import type { PublicGame } from '@/lib/game';
 
@@ -50,14 +51,8 @@ export function ContinuationCountdown({
     );
   }
 
-  const event = game.events.at(-1);
-  const duplicate =
-    game.result?.reason === 'duplicate' &&
-    event?.playerId === next!.loserId &&
-    event.at === game.result.at
-      ? event
-      : null;
   const seconds = Math.max(0, Math.ceil((next!.at - now) / 1000));
+  const reason = describeElimination(game);
 
   return (
     <div className="continuation-backdrop">
@@ -68,21 +63,11 @@ export function ContinuationCountdown({
         aria-atomic="true"
       >
         <p className="continuation-out">{name(next!.loserId)} ตกรอบจากเซ็ตนี้</p>
-        {duplicate && (
-          <p>
-            “{duplicate.word}”{' '}
-            {duplicate.duplicateKind === 'word'
-              ? 'ใช้คำเต็มซ้ำกับ'
-              : 'พยางค์ซ้ำกับ'}{' '}
-            “{duplicate.previous}”
-            <br />
-            {duplicate.previousPlayerName ?? 'ผู้เล่น'}
-            {duplicate.previousTurn === 0
-              ? ' (คำตั้งต้น)'
-              : duplicate.previousTurn !== undefined
-                ? ` ตาที่ ${duplicate.previousTurn}`
-                : ''}
-          </p>
+        {reason && (
+          <div className="continuation-reason">
+            <strong>{reason.title}</strong>
+            {reason.detail && <p>{reason.detail}</p>}
+          </div>
         )}
         <h2>คนที่เหลือ เตรียมเชื่อมต่อ</h2>
         <div

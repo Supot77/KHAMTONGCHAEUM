@@ -1920,6 +1920,95 @@ input[type='checkbox'] {
   gap: var(--space-2);
 }
 
+.uncertain-box {
+  margin: var(--space-5) 0;
+  padding: var(--space-4);
+  border: 1.5px solid var(--color-warn-border);
+  background: var(--color-warn-bg);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.uncertain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.uncertain-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 15px;
+  color: var(--color-warn-ink);
+}
+
+.uncertain-head span {
+  font-size: 12px;
+  color: var(--color-warn-ink);
+}
+
+.uncertain-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.uncertain-item {
+  background: var(--color-surface);
+  border: 1px solid var(--color-warn-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.uncertain-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.uncertain-item-top strong {
+  font-size: 16px;
+  display: block;
+}
+
+.uncertain-item-top small {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.uncertain-reason {
+  font-size: 13px;
+  color: var(--color-ink-secondary);
+}
+
+.uncertain-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.uncertain-edit-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-1);
+}
+
+.uncertain-edit-form input:not([type='checkbox']) {
+  flex: 1;
+  min-width: 160px;
+}
+
 .memory-note {
   font-size: 13px;
   color: var(--color-muted);
@@ -2172,6 +2261,10 @@ input[type='checkbox'] {
 .results-card p {
   font-size: 13px;
   margin-top: var(--space-1);
+}
+
+.results-reason {
+  color: var(--color-ink);
 }
 
 .results-meta {
@@ -2519,6 +2612,27 @@ input[type='checkbox'] {
   font-weight: 600;
   font-size: 14px;
   margin-bottom: var(--space-4);
+}
+
+.continuation-reason {
+  margin: 0 auto var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-line);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.continuation-reason strong {
+  display: block;
+  color: var(--color-danger-ink);
+}
+
+.continuation-reason p {
+  margin-top: var(--space-1);
+  font-size: 13px;
+  color: var(--color-ink-secondary);
 }
 
 .continuation-card h2 {

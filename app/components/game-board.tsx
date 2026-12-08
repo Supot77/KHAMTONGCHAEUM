@@ -20,9 +20,11 @@ import {
   Clock3,
   Shuffle,
   ListOrdered,
+  Pencil,
 } from 'lucide-react';
 import { ChallengePanel } from './challenge-panel';
 import { verificationLabel } from '@/lib/verification-label';
+import { describeElimination } from '@/lib/elimination-reason';
 import { RoundReview } from './round-review';
 import { ContinuationCountdown } from './continuation-countdown';
 import { playerName } from '@/lib/player-name';
@@ -52,6 +54,8 @@ export function GameBoard({
   const [now, setNow] = useState(Date.now());
   const [askEnd, setAskEnd] = useState(false);
   const [noticeDismissed, setNoticeDismissed] = useState('');
+  const [editingWordId, setEditingWordId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
   const [submitting, setSubmitting] = useState<{
     turn: number;
     remainingMs: number | null;
@@ -688,19 +692,29 @@ export function GameBoard({
                     ? `${playerName(game, game.result?.loserId)} ตกรอบจากเซ็ตนี้`
                     : 'เจ้าของห้องพักช่วงคำ'}
               </h2>
-              <p>
-                {game.result?.reason === 'timeout'
-                  ? 'หมดเวลา'
-                  : game.result?.reason === 'surrender'
-                    ? 'ยอมแพ้'
-                    : game.result?.reason === 'leave'
-                      ? 'ออกจากห้อง'
-                      : game.manual
+              {(() => {
+                const reason = describeElimination(game);
+                return (
+                  <>
+                    {reason && game.result && (
+                      <p className="results-reason">
+                        <strong>
+                          {playerName(game, game.result.loserId)} ตกรอบ
+                        </strong>{' '}
+                        ({reason.title.replace(/^สาเหตุ:\s*/, '')}
+                        {reason.detail ? ` — ${reason.detail}` : ''})
+                      </p>
+                    )}
+                    <p>
+                      {game.manual
                         ? 'เปิดคำด้านล่างเพื่อเสนอและยืนยันผลตรวจ'
                         : game.pending
                           ? `ยังมี ${game.pending} คำรอผลวิเคราะห์ ดูรายละเอียดด้านล่าง`
                           : 'ดูผลตรวจและช่วยกันยืนยันฐานคำด้านล่าง'}
-              </p>
+                    </p>
+                  </>
+                );
+              })()}
             </div>
             {game.isHost && (
               <button
@@ -813,6 +827,133 @@ export function GameBoard({
           now={now + serverOffset.current}
           send={send}
         />
+
+        {game.status === 'playing' &&
+          Boolean(game.uncertainWords?.length) && (
+            <section
+              className="uncertain-box"
+              aria-label="คำที่โมเดลไม่แน่ใจ"
+            >
+              <div className="uncertain-head">
+                <strong>
+                  <AlertCircle size={18} aria-hidden="true" />
+                  คำที่โมเดลสงสัย ({game.uncertainWords.length})
+                </strong>
+                <span>ผู้เล่นเจ้าของคำหรือเจ้าของห้องแก้คำได้ทันที</span>
+              </div>
+              <div className="uncertain-list">
+                {game.uncertainWords.map((u) => {
+                  const canEditWord =
+                    game.mode === 'shared'
+                      ? game.isHost
+                      : game.isHost || game.youId === u.playerId;
+                  const editing = editingWordId === u.id;
+                  return (
+                    <div key={u.id} className="uncertain-item">
+                      <div className="uncertain-item-top">
+                        <div>
+                          <strong>“{u.text}”</strong>
+                          <small>
+                            คำของ {playerName(game, u.playerId)}
+                            {u.playNumber ? ` (ตาที่ ${u.playNumber})` : ''}
+                          </small>
+                        </div>
+                        {canEditWord && !editing && (
+                          <button
+                            type="button"
+                            className="button subtle small-button"
+                            disabled={busy || sending || debating}
+                            onClick={() => {
+                              setEditingWordId(u.id);
+                              setEditDraft(u.text);
+                            }}
+                          >
+                            <Pencil size={15} aria-hidden="true" /> แก้คำ
+                          </button>
+                        )}
+                      </div>
+                      {u.reason && <p className="uncertain-reason">{u.reason}</p>}
+                      {u.suggestions.length > 0 && (
+                        <div className="uncertain-suggestions">
+                          <span>คำแนะนำ:</span>
+                          {u.suggestions.map((s) =>
+                            canEditWord ? (
+                              <button
+                                key={s}
+                                type="button"
+                                className="text-button"
+                                disabled={busy || sending || debating}
+                                onClick={() => {
+                                  setEditingWordId(u.id);
+                                  setEditDraft(s);
+                                }}
+                              >
+                                {s}
+                              </button>
+                            ) : (
+                              <span key={s}>{s}</span>
+                            )
+                          )}
+                        </div>
+                      )}
+                      {editing && (
+                        <form
+                          className="uncertain-edit-form"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (!editDraft.trim()) return;
+                            if (
+                              await send('editWord', {
+                                wordId: u.id,
+                                text: editDraft,
+                              })
+                            ) {
+                              setEditingWordId(null);
+                              setEditDraft('');
+                            }
+                          }}
+                        >
+                          <label className="sr-only" htmlFor={`edit-${u.id}`}>
+                            คำใหม่แทน {u.text}
+                          </label>
+                          <input
+                            id={`edit-${u.id}`}
+                            value={editDraft}
+                            onChange={(e) => setEditDraft(e.target.value)}
+                            maxLength={200}
+                            placeholder="พิมพ์คำนามใหม่…"
+                            disabled={busy}
+                          />
+                          <button
+                            type="submit"
+                            className="button primary small-button"
+                            disabled={
+                              busy ||
+                              !editDraft.trim() ||
+                              editDraft.trim() === u.text.trim()
+                            }
+                          >
+                            บันทึกคำใหม่
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button muted"
+                            disabled={busy}
+                            onClick={() => {
+                              setEditingWordId(null);
+                              setEditDraft('');
+                            }}
+                          >
+                            ยกเลิก
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
         {game.status === 'playing' && (
           <div

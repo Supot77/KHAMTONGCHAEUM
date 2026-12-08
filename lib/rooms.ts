@@ -4,7 +4,7 @@ import { RoomUnavailableError } from './room-lifecycle.ts';
 import { advanceChallenge,openChallenge,debate,castVote,resolveChallenge } from './challenge.ts';
 import { validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
-import { createGame, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, resolveManually, appealReset } from './game.ts';
+import { createGame, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, resolveManually, appealReset } from './game.ts';
 import { activeIds } from './competition.ts';
 import type { Game } from './game.ts';
 import { AiError } from './gemini.ts';
@@ -44,7 +44,7 @@ export class RoomService {
   }
   async command(command:Command) {
     const hash=await tokenHash(command.token);const now=this.clock();
-    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','appeal','lobby','review','confirmReview','challenge','debate','vote','pickStarter','starterMode'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
+    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','appeal','lobby','review','confirmReview','challenge','debate','vote','pickStarter','starterMode'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
     if(command.action==='create') {
       const names=command.mode==='shared'&&Array.isArray(command.names)?command.names:[command.name];
       if(names.some(n=>typeof n!=='string'))throw new Error('กรุณาใส่ชื่อผู้เล่น');
@@ -82,7 +82,7 @@ export class RoomService {
     }
     const updated=await this.mutate(code,game=>{
       expireSubmission(game,now);
-      if(game.submission&&['pass','challenge','accept','reject','appeal'].includes(command.action))throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
+      if(game.submission&&['pass','challenge','accept','reject','editWord','appeal'].includes(command.action))throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
       let player=game.players.find(p=>p.tokenHash===hash);
       if(command.action==='join'){
         if(player)return player.id;
@@ -133,6 +133,12 @@ export class RoomService {
       if(command.action==='retry'){game.aiError=null;game.nextCheckAt=0;for(const w of roundWords(game))if(w.check==='error')w.check='pending';}
       if(command.action==='end'){game.submission=null;game.startCountdown=null;if(game.status!=='playing')throw new Error('ยังไม่ได้เริ่มเล่น');if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase)){game.challenge.phase='cancelled';game.challenge.deadline=null;}game.status='ended';game.deadline=null;}
       if(command.action==='lobby'){game.submission=null;game.startCountdown=null;if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))game.challenge.phase='cancelled';game.roundId=crypto.randomUUID();game.status='lobby';game.starterId=null;game.deadline=null;game.lease=null;game.aiError=null;game.nextCheckAt=0;}
+      if(command.action==='editWord'){
+        const target=game.chain.find(w=>w.id===command.wordId);
+        if(!target)throw new Error('ไม่พบคำที่ต้องการแก้');
+        if(!host&&target.playerId!==player.id)throw new Error('แก้ได้เฉพาะคำของคุณหรือให้เจ้าของห้องแก้');
+        editUncertainWord(game,String(command.wordId),command.text,now);
+      }
       if(command.action==='reject'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว');if(!game.chain.some(w=>w.id===command.wordId&&w.playerId))throw new Error('ไม่พบคำที่ต้องการยกเลิก');rollback(game,String(command.wordId),'human',[],now);}
       if(command.action==='accept'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว');resolveManually(game,String(command.wordId),now,Array.isArray(command.syllables)?command.syllables as string[]:undefined);}
       if(command.action==='appeal'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว ให้ตรวจทานฐานคำแทน');appealReset(game,String(command.eventId),now);}
