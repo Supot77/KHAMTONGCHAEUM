@@ -4,11 +4,12 @@ import {ROOM_ACTIVITY_SQL,ROOM_IDLE_MS,RoomUnavailableError} from './room-lifecy
 import type {WordAnalysis} from './word-analysis.ts';
 import type {SqlExecute,SqlTransaction,SqlRow} from './sql-store.ts';
 export type DictionaryEntry={word:string;analysis:WordAnalysis;source:string;model:string;policy:string;updatedAt:number;validationError:string|null};
-export type DictionaryPage={items:DictionaryEntry[];nextCursor:string|null;total:number};
+export type DictionaryFilter='all'|'pending';
+export type DictionaryPage={items:DictionaryEntry[];nextCursor:string|null;total:number;pendingCount?:number};
 export type DictionaryChange={originalWord:string;word:string;analysis:WordAnalysis;expectedUpdatedAt:number;roomCode:string;playerId:string};
 export interface DictionaryStore{
   getDictionary(word:string):Promise<DictionaryEntry|null>;
-  listDictionary(query:string,after:string):Promise<DictionaryPage>;
+  listDictionary(query:string,after:string,filter?:DictionaryFilter):Promise<DictionaryPage>;
   updateDictionary(change:DictionaryChange):Promise<DictionaryEntry>;
 }
 export class DictionaryConflictError extends Error{constructor(){super('คำนี้ถูกแก้ไขไปแล้วหรือคำสะกดใหม่มีอยู่แล้ว กรุณาโหลดข้อมูลล่าสุดก่อนแก้ไข');}}
@@ -30,12 +31,15 @@ function entry(row:SqlRow):DictionaryEntry{
 export function createDictionaryStore(execute:SqlExecute,clock:()=>number,transaction:SqlTransaction|undefined,dialect:string):DictionaryStore{
  return {
   async getDictionary(word){const [row]=await execute('SELECT word,analysis,source,model,policy,updated_at FROM word_dictionary WHERE word = ?',[word]);return row?entry(row):null;},
-  async listDictionary(query,after){
+  async listDictionary(query,after,filter='all'){
     if(query.length>200||after.length>200)throw new Error('คำค้นยาวเกินไป');
     const literal=query.normalize('NFC').trim().replace(/[!%_]/g,c=>'!'+c);
-    const rows=await execute("SELECT word,analysis,source,model,policy,updated_at FROM word_dictionary WHERE word LIKE ? ESCAPE '!' AND word > ? ORDER BY word LIMIT 31",['%'+literal+'%',after]);
-    const [count]=await execute("SELECT COUNT(*) AS total FROM word_dictionary WHERE word LIKE ? ESCAPE '!'",['%'+literal+'%']);
-    const items=rows.slice(0,30).map(entry);return {items,nextCursor:rows.length>30?items.at(-1)!.word:null,total:Number(count.total)};
+    const pendingSql="(analysis LIKE '%\"category\":\"uncertain\"%' OR analysis LIKE '%\"category\": \"uncertain\"%' OR analysis NOT LIKE '%\"category\":\"%')";
+    const whereSql=filter==='pending'?`word LIKE ? ESCAPE '!' AND ${pendingSql}`:"word LIKE ? ESCAPE '!'";
+    const rows=await execute(`SELECT word,analysis,source,model,policy,updated_at FROM word_dictionary WHERE ${whereSql} AND word > ? ORDER BY word LIMIT 31`,['%'+literal+'%',after]);
+    const [count]=await execute(`SELECT COUNT(*) AS total FROM word_dictionary WHERE ${whereSql}`,['%'+literal+'%']);
+    const [pending]=await execute(`SELECT COUNT(*) AS total FROM word_dictionary WHERE word LIKE ? ESCAPE '!' AND ${pendingSql}`,['%'+literal+'%']);
+    const items=rows.slice(0,30).map(entry);return {items,nextCursor:rows.length>30?items.at(-1)!.word:null,total:Number(count.total),pendingCount:Number(pending.total)};
   },
   async updateDictionary(change){
     if(!transaction)throw new Error('ระบบบันทึกพจนานุกรมต้องใช้ transaction');

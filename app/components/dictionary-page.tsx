@@ -11,11 +11,17 @@ import {
   ArrowRight,
   X,
   ScanSearch,
+  Clock3,
 } from 'lucide-react';
 import { useRoom } from './use-room';
+import { playerName } from '@/lib/player-name';
 import { CATEGORIES, NOUN_TYPES, ANALYSIS_POLICY } from '@/lib/word-analysis';
 import type { WordAnalysis } from '@/lib/word-analysis';
-import type { DictionaryEntry, DictionaryPage as WordPage } from '@/lib/dictionary';
+import type {
+  DictionaryEntry,
+  DictionaryFilter,
+  DictionaryPage as WordPage,
+} from '@/lib/dictionary';
 
 const categoryLabel: Record<string, string> = {
   noun: 'คำนาม',
@@ -69,9 +75,11 @@ export function DictionaryPage() {
   const room = useRoom(false);
   const [query, setQuery] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
+  const [filter, setFilter] = useState<DictionaryFilter>('all');
   const [items, setItems] = useState<DictionaryEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0);
   const [selected, setSelected] = useState<DictionaryEntry | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -84,40 +92,57 @@ export function DictionaryPage() {
     room.session && room.game && room.game.code === code && room.game.youId
   );
 
-  const load = useCallback(async (search: string, after = '', append = false) => {
-    const id = ++serial.current;
-    setLoading(true);
-    setError('');
-    try {
-      const page = await call<WordPage>({ action: 'list', query: search, after });
-      if (id !== serial.current) return;
-      setItems((old) => (append ? [...old, ...page.items] : page.items));
-      setCursor(page.nextCursor);
-      setTotal(page.total);
-      setActiveQuery(search);
-      if (!append) {
-        setSelected(
-          (old) =>
-            page.items.find((item) => item.word === old?.word) ??
-            page.items[0] ??
-            null
-        );
+  const load = useCallback(
+    async (
+      search: string,
+      after = '',
+      append = false,
+      nextFilter: DictionaryFilter = filter
+    ) => {
+      const id = ++serial.current;
+      setLoading(true);
+      setError('');
+      try {
+        const page = await call<WordPage>({
+          action: 'list',
+          query: search,
+          after,
+          filter: nextFilter,
+        });
+        if (id !== serial.current) return;
+        setItems((old) => (append ? [...old, ...page.items] : page.items));
+        setCursor(page.nextCursor);
+        setTotal(page.total);
+        if (typeof page.pendingCount === 'number') {
+          setPendingCount(page.pendingCount);
+        }
+        setActiveQuery(search);
+        if (!append) {
+          setSelected(
+            (old) =>
+              page.items.find((item) => item.word === old?.word) ??
+              page.items[0] ??
+              null
+          );
+        }
+      } catch (e) {
+        if (id === serial.current) {
+          setError(e instanceof Error ? e.message : 'อ่านคลังคำไม่สำเร็จ');
+        }
+      } finally {
+        if (id === serial.current) setLoading(false);
       }
-    } catch (e) {
-      if (id === serial.current) {
-        setError(e instanceof Error ? e.message : 'อ่านคลังคำไม่สำเร็จ');
-      }
-    } finally {
-      if (id === serial.current) setLoading(false);
-    }
-  }, []);
+    },
+    [filter]
+  );
 
   useEffect(() => {
-    void load('');
+    void load('', '', false, 'all');
     return () => {
       serial.current++;
     };
-  }, [load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function save(
     entry: DictionaryEntry,
@@ -135,7 +160,7 @@ export function DictionaryPage() {
     });
     setSelected(result.entry);
     setNotice('บันทึกแล้ว คำที่ส่งครั้งถัดไปจะใช้ข้อมูลนี้');
-    await load(activeQuery);
+    await load(activeQuery, '', false, filter);
   }
 
   const analyze: AnalyzeWord = (entry, word, analysis, request) =>
@@ -245,15 +270,94 @@ export function DictionaryPage() {
           </p>
         )}
 
+        {room.game && room.game.pendingWords?.length > 0 && (
+          <section
+            className="dictionary-queue"
+            aria-label="คำในห้องที่รอประมวลผล"
+          >
+            <div className="dictionary-queue-head">
+              <strong>
+                <Clock3 size={18} aria-hidden="true" />
+                คำในห้อง {code} ที่รอประมวลผล ({room.game.pendingWords.length})
+              </strong>
+              <a className="text-button" href="/">
+                กลับไปดูในห้อง <ArrowRight size={14} aria-hidden="true" />
+              </a>
+            </div>
+            <div className="dictionary-queue-list">
+              {room.game.pendingWords.map((pw) => {
+                const statusText =
+                  pw.check === 'error' || pw.languageStatus === 'error'
+                    ? 'ตรวจไม่สำเร็จ'
+                    : pw.languageStatus === 'analyzing'
+                      ? 'กำลังวิเคราะห์'
+                      : pw.check === 'review' ||
+                          pw.languageStatus === 'uncertain'
+                        ? 'โมเดลยังไม่แน่ใจ'
+                        : 'รอคิวประมวลผล';
+                return (
+                  <div key={pw.id} className="dictionary-queue-item">
+                    <div>
+                      <strong>{pw.text}</strong>
+                      <small>โดย {playerName(room.game!, pw.playerId)}</small>
+                    </div>
+                    <span
+                      className={`dictionary-queue-status ${
+                        pw.check === 'error' || pw.languageStatus === 'error'
+                          ? 'is-error'
+                          : ''
+                      }`}
+                    >
+                      {statusText}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         <div className="dictionary-layout">
           <aside className="dictionary-list" aria-label="รายการคำศัพท์">
             <div className="dictionary-list-heading">
-              <h2>{activeQuery ? 'ผลการค้นหา' : 'สำรวจคลังคำ'}</h2>
+              <h2>
+                {filter === 'pending'
+                  ? 'คำที่รอตรวจทาน'
+                  : activeQuery
+                    ? 'ผลการค้นหา'
+                    : 'สำรวจคลังคำ'}
+              </h2>
               <span aria-live="polite">
                 {loading
                   ? 'กำลังค้นหา…'
                   : `แสดง ${items.length} จาก ${total} คำ`}
               </span>
+            </div>
+            <div className="dictionary-filter-tabs" role="tablist" aria-label="ตัวกรองคลังคำ">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filter === 'all'}
+                className={filter === 'all' ? 'active' : ''}
+                onClick={() => {
+                  setFilter('all');
+                  void load(activeQuery, '', false, 'all');
+                }}
+              >
+                ทั้งหมด
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filter === 'pending'}
+                className={filter === 'pending' ? 'active' : ''}
+                onClick={() => {
+                  setFilter('pending');
+                  void load(activeQuery, '', false, 'pending');
+                }}
+              >
+                รอตรวจทาน ({pendingCount})
+              </button>
             </div>
             {activeQuery && (
               <p className="dictionary-query">คำที่มี “{activeQuery}”</p>
@@ -301,7 +405,7 @@ export function DictionaryPage() {
                 className="dictionary-more"
                 type="button"
                 disabled={loading}
-                onClick={() => void load(activeQuery, cursor, true)}
+                onClick={() => void load(activeQuery, cursor, true, filter)}
               >
                 ดูคำถัดไป <ArrowRight size={16} aria-hidden="true" />
               </button>
@@ -322,7 +426,7 @@ export function DictionaryPage() {
                 onSave={save}
                 onReload={() => {
                   setSelected(null);
-                  void load(activeQuery);
+                  void load(activeQuery, '', false, filter);
                 }}
               />
             ) : (

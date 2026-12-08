@@ -2943,6 +2943,99 @@ input[type='checkbox'] {
   align-items: center;
 }
 
+.dictionary-queue {
+  margin-bottom: var(--space-6);
+  padding: var(--space-4);
+  background: var(--color-soft);
+  border: 1px solid var(--color-soft-border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.dictionary-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dictionary-queue-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 15px;
+  color: var(--color-violet-dark);
+}
+
+.dictionary-queue-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.dictionary-queue-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+}
+
+.dictionary-queue-item strong {
+  display: block;
+  font-size: 15px;
+}
+
+.dictionary-queue-item small {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.dictionary-queue-status {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-xs);
+  background: var(--color-warn-bg);
+  color: var(--color-warn-ink);
+  white-space: nowrap;
+}
+
+.dictionary-queue-status.is-error {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
+}
+
+.dictionary-filter-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--color-paper);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.dictionary-filter-tabs button {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+  padding: var(--space-1) var(--space-2);
+}
+
+.dictionary-filter-tabs button.active {
+  background: var(--color-surface);
+  color: var(--color-violet-dark);
+  box-shadow: 0 1px 3px var(--color-shadow-tab);
+}
+
 .dictionary-layout {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);

@@ -140,3 +140,16 @@ test('departed members cannot receive an in-flight AI response',async()=>{
  const provider={configured:true,model:'test-ai',reviewAnalysis:async()=>{await f.cmd(1,'leave');return {verdict:'revise',analysis:noun(ocean),reason:'ตรวจแล้ว'};}};
  await assert.rejects(()=>f.api(1,'analyze',f.edit(entry),provider),RoomUnavailableError);assert.deepEqual((await f.store.getDictionary(entry.word)).analysis,entry.analysis);f.db.close();
 });
+
+test('dictionary list filter pending returns uncertain and malformed entries with pendingCount',async()=>{
+ const f=await fixture();
+ await f.store.saveAnalyses('test-model',{'คำไม่แน่ใจ':{syllables:['คำ','ไม่','แน่','ใจ'],category:'uncertain',nounType:'none',reason:'ยังไม่แน่ใจ',suggestions:[],titleContext:''}});
+ f.db.prepare('UPDATE word_dictionary SET analysis=? WHERE word=?').run('{bad','มหาสมุด');
+ const all=await dictionaryCommand(f.store,{action:'list'});
+ assert.equal(all.total,4);
+ assert.equal(all.pendingCount,2);
+ const pending=await dictionaryCommand(f.store,{action:'list',filter:'pending'});
+ assert.equal(pending.total,2);
+ assert.deepEqual(pending.items.map(i=>i.word).sort(),['คำไม่แน่ใจ','มหาสมุด']);
+ f.db.close();
+});
