@@ -38,6 +38,17 @@ test('a duplicate carried by the new echo is caught by the actual game verdict',
  applyAnalyses(g,g.roundId,[{id:w.id,analysis:noun(['ท','หาร'])}],1002);
  assert.equal(g.events[0].reason,'duplicate');assert.deepEqual(g.events[0].syllables,['ท']);
 });
+test('english words transliterate to Thai syllables and catch duplicates with Thai words',()=>{
+ assert.deepEqual(validateSyllables('apple',['แอป','เปิล']),['แอป','เปิล']);
+ assert.deepEqual(validateSyllables('กาแฟ Latte',['กา','แฟ','ลา','เต้']),['กา','แฟ','ลา','เต้']);
+ assert.throws(()=>validateSyllables('กาแฟ Latte',['ชา','ลา','เต้']),/รูปเขียน/);
+
+ const g=createGame('ABC234','shared',['เอ','บี','ซี'],'host',0,1000);
+ startRound(g,{text:'แอปเปิล',syllables:['แอป','เปิล']},1000);
+ submitWord(g,g.hostId,'apple',1001,g.turnNumber);const w=g.chain.at(-1);
+ applyAnalyses(g,g.roundId,[{id:w.id,analysis:noun(['แอป','เปิล'])}],1002);
+ assert.equal(g.events[0].reason,'duplicate');assert.deepEqual(g.events[0].syllables,['แอป','เปิล']);
+});
 test('overlapping units survive dictionary persistence, read validation and protected human edits',async()=>{
  const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../database/schema.sql',import.meta.url),'utf8'));
  const store=createSqlStore(async(q,p)=>db.prepare(q).all(...p),()=>1000);

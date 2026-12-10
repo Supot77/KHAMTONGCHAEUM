@@ -51,6 +51,7 @@ export function GameBoard({
   const [text, setText] = useState('');
   const [manual, setManual] = useState(false);
   const [seed, setSeed] = useState('');
+  const [nextSetSeed, setNextSetSeed] = useState('');
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [askEnd, setAskEnd] = useState(false);
@@ -738,19 +739,59 @@ export function GameBoard({
               })()}
             </div>
             {game.isHost && (
-              <button
-                type="button"
-                className="button subtle"
-                disabled={busy}
-                onClick={() => send('lobby')}
-              >
-                <RotateCcw size={16} aria-hidden="true" />
-                {game.competition?.setComplete
-                  ? roundComplete
-                    ? `เริ่มรอบใหม่ (${totalSets} เซ็ต)`
-                    : `เริ่มเซ็ตที่ ${game.competition.set + 1}`
-                  : 'ให้คนที่เหลือเล่นต่อ'}
-              </button>
+              <div className="results-actions">
+                {game.competition?.setComplete && !roundComplete ? (
+                  <>
+                    {game.manual && (
+                      <input
+                        className="results-seed-input"
+                        value={nextSetSeed}
+                        onChange={(e) => setNextSetSeed(e.target.value)}
+                        placeholder={`คำตั้งต้นเซ็ต ${game.competition.set + 1}`}
+                        maxLength={200}
+                        aria-label={`คำตั้งต้นเซ็ตที่ ${game.competition.set + 1}`}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={busy || (game.manual && !nextSetSeed.trim())}
+                      onClick={async () => {
+                        const ok = await send('start', {
+                          manual: game.manual,
+                          text: game.manual ? nextSetSeed : undefined,
+                          randomStarter: Boolean(game.randomStarter),
+                          countdown: true,
+                        });
+                        if (ok) setNextSetSeed('');
+                      }}
+                    >
+                      <Play size={16} aria-hidden="true" />
+                      {`เริ่มเซ็ตที่ ${game.competition.set + 1}`}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => send('lobby')}
+                    >
+                      ไปหน้าห้องรอ
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="button subtle"
+                    disabled={busy}
+                    onClick={() => send('lobby')}
+                  >
+                    <RotateCcw size={16} aria-hidden="true" />
+                    {game.competition?.setComplete
+                      ? `เริ่มรอบใหม่ (${totalSets} เซ็ต)`
+                      : 'ให้คนที่เหลือเล่นต่อ'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -1160,33 +1201,89 @@ export function GameBoard({
         </p>
 
         {game.status === 'ended' && game.competition?.setComplete && (
-          <section className="set-summary">
-            <h2>
+          <section className="set-summary" aria-labelledby="set-summary-heading">
+            <h2 id="set-summary-heading">
               {roundComplete
-                ? `ครบ ${totalSets} เซ็ต สรุปผลรอบนี้`
-                : 'สรุปแต้มเซ็ตนี้'}
+                ? `ครบ ${totalSets} เซ็ต สรุปผลรอบที่ ${game.competition.round}`
+                : `ตารางคะแนนรอบที่ ${game.competition.round} (จบเซ็ต ${game.competition.set}/${totalSets})`}
             </h2>
             {roundComplete && (
-              <p>
+              <p className="round-winner-line">
                 <strong>
                   {roundWinners.length > 1 ? 'ผู้ชนะร่วมรอบนี้' : 'ผู้ชนะรอบนี้'}:{' '}
                   {roundWinners.map((p) => p.name).join(', ')}
                 </strong>
               </p>
             )}
-            {[...game.players]
-              .sort((a, b) =>
-                roundComplete ? b.roundScore - a.roundScore : b.setScore - a.setScore
-              )
-              .map((p) => (
-                <p key={p.id}>
-                  <strong>{p.name}</strong>
-                  <span>
-                    {roundComplete ? p.roundScore : p.setScore} แต้ม (สะสม{' '}
-                    {p.score})
-                  </span>
-                </p>
-              ))}
+            <div className="score-table-wrap">
+              <table className="score-table">
+                <thead>
+                  <tr>
+                    <th scope="col">ผู้เล่น</th>
+                    {Array.from({ length: totalSets }, (_, idx) => idx + 1).map(
+                      (setNum) => (
+                        <th
+                          key={setNum}
+                          scope="col"
+                          className={
+                            setNum === game.competition?.set
+                              ? 'is-current-set'
+                              : undefined
+                          }
+                        >
+                          เซ็ต {setNum}
+                        </th>
+                      )
+                    )}
+                    <th scope="col">รวมรอบ</th>
+                    <th scope="col">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...game.players]
+                    .sort((a, b) => b.roundScore - a.roundScore || b.score - a.score)
+                    .map((p) => {
+                      const isWinner =
+                        roundComplete &&
+                        roundWinners.some((w) => w.id === p.id);
+                      return (
+                        <tr
+                          key={p.id}
+                          className={isWinner ? 'is-round-winner' : undefined}
+                        >
+                          <th scope="row">{p.name}</th>
+                          {Array.from(
+                            { length: totalSets },
+                            (_, idx) => idx + 1
+                          ).map((setNum) => {
+                            const doneSet =
+                              game.competition?.completedSets?.find(
+                                (s) => s.number === setNum
+                              );
+                            const pts = doneSet
+                              ? (doneSet.points[p.id] ?? 0)
+                              : null;
+                            return (
+                              <td
+                                key={setNum}
+                                className={
+                                  setNum === game.competition?.set
+                                    ? 'is-current-set'
+                                    : undefined
+                                }
+                              >
+                                {pts === null ? '–' : pts}
+                              </td>
+                            );
+                          })}
+                          <td className="is-round-total">{p.roundScore}</td>
+                          <td className="is-grand-total">{p.score}</td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
           </section>
         )}
 

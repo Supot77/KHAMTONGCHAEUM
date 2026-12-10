@@ -2274,11 +2274,28 @@ input[type='checkbox'] {
   margin-bottom: var(--space-1);
 }
 
-.results-card > .button {
+.results-actions {
   margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.results-seed-input {
+  min-width: 180px;
+  background: var(--color-surface);
+}
+
+.results-actions > .button.subtle {
   background: var(--color-surface);
   color: var(--color-mint-ink);
   border-color: var(--color-mint-border);
+}
+
+.results-actions > .text-button {
+  min-height: 36px;
+  color: var(--color-mint-ink);
 }
 
 /* ==========================================================================
@@ -2467,22 +2484,73 @@ input[type='checkbox'] {
   margin-bottom: var(--space-3);
 }
 
-.set-summary p {
-  display: flex;
-  justify-content: space-between;
+.round-winner-line {
   font-size: 14px;
-  padding: var(--space-2) 0;
-  gap: var(--space-3);
-  border-bottom: 1px solid var(--color-line);
+  color: var(--color-violet-dark);
+  margin-bottom: var(--space-3);
+}
+
+.score-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.score-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
-.set-summary p:last-child {
+.score-table th,
+.score-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.score-table th:first-child,
+.score-table td:first-child {
+  text-align: left;
+  padding-left: var(--space-2);
+}
+
+.score-table thead th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+  border-bottom: 1.5px solid var(--color-line-strong);
+}
+
+.score-table tbody th {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.score-table tbody tr:last-child th,
+.score-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
-.set-summary span {
-  color: var(--color-muted);
+.score-table .is-current-set {
+  background: var(--color-soft);
+  color: var(--color-violet-dark);
+}
+
+.score-table .is-round-total {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.score-table .is-grand-total {
+  font-weight: 700;
+  color: var(--color-violet-dark);
+}
+
+.score-table tbody tr.is-round-winner {
+  background: var(--color-mint-subtle);
 }
 
 .round-review {
@@ -4047,8 +4115,13 @@ input[type='checkbox'] {
     gap: var(--space-3);
   }
 
-  .results-card > .button {
+  .results-actions {
     margin-left: 0;
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .results-actions > .button {
     width: 100%;
   }
 

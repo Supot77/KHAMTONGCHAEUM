@@ -135,3 +135,28 @@ test('invalid randomStarter value is rejected on create', async () => {
     /ผู้เล่นเริ่มต้น/
   );
 });
+
+test('starting next set directly from ended state advances set without returning to lobby', async () => {
+  const store = new MemoryStore();
+  const service = new RoomService(store, provider, () => 1000);
+  const hostToken = token();
+  const created = await service.command(cmd('create', { mode: 'shared', names: ['เอ', 'บี'], token: hostToken, setsPerRound: 3, randomStarter: true }));
+  const host = { code: created.code, token: hostToken };
+
+  let state = await service.command(cmd('start', host));
+  assert.equal(state.competition?.set, 1);
+
+  // Player in turn passes -> set 1 completes
+  state = await service.command(cmd('pass', { ...host, turn: state.turnNumber }));
+  assert.equal(state.status, 'ended');
+  assert.equal(state.competition?.setComplete, true);
+  assert.equal(state.competition?.completedSets?.length, 1);
+
+  // Start Set 2 directly from 'ended' without calling 'lobby'
+  state = await service.command(cmd('start', { ...host, randomStarter: true, countdown: true }));
+  assert.equal(state.status, 'playing');
+  assert.equal(state.competition?.set, 2);
+  assert.equal(state.competition?.setComplete, false);
+  assert.equal(state.competition?.completedSets?.length, 1);
+  assert.ok(state.startCountdown);
+});

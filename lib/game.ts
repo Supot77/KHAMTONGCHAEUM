@@ -59,11 +59,25 @@ function canEchoConsonant(prevChar: string, echoPart: string): boolean {
   const allowed = ECHO_CLASSES[prevChar];
   return Boolean(allowed && allowed.includes(echoPart));
 }
+function containsInOrder(haystack: string, needle: string): boolean {
+  let j = 0;
+  for (let i = 0; i < haystack.length && j < needle.length; i++) {
+    if (haystack[i] === needle[j]) j++;
+  }
+  return j === needle.length;
+}
 export function validateSyllables(word:string, value:unknown):string[] {
   const written=word.replace(/[^\p{L}\p{M}\p{N}]/gu,'');
   const invalid=()=>new Error('ผลแบ่งพยางค์ไม่ตรงรูปเขียนเดิม กรุณาตรวจด้วยผู้เล่นหรือลองใหม่');
   if(!Array.isArray(value)||!value.length||value.length>160||value.some(s=>typeof s!=='string'||!s||s.length>200||!/^\p{L}[\p{L}\p{M}\p{N}]*$|^\p{N}+$/u.test(s)||(/^[\u0E00-\u0E7F]/.test(s)&&!/^[ก-ฮเแโใไ๐-๙]/.test(s))))throw invalid();
   if(value.join('')!==written){
+    if(/[A-Za-z]/.test(written)){
+      const joined=value.join('');
+      const thaiWritten=written.replace(/[^\u0E00-\u0E7F]/g,'');
+      if(/[\u0E00-\u0E7F]/.test(joined)&&joined.length<=Math.max(40,written.length*6)&&containsInOrder(joined,thaiWritten)){
+        return value as string[];
+      }
+    }
     // Game sound units may replay ONE boundary consonant: วิท / ท / ยา.
     // Everything else must consume the original spelling in order. No vowel
     // insertion, phonetic rewriting, repeated marked syllable (วัติ / ติ),
@@ -116,7 +130,7 @@ export function startRound(game:Game,seed:{text:string;syllables:string[]},now=D
   let starterIndex=nextActiveIndex(game,-1);
   let announcedRandom=false;
   if(game.randomStarter){
-    const presetIndex=game.starterId&&active.includes(game.starterId)?game.players.findIndex(p=>p.id===game.starterId):-1;
+    const presetIndex=game.status==='lobby'&&game.starterId&&active.includes(game.starterId)?game.players.findIndex(p=>p.id===game.starterId):-1;
     if(presetIndex>=0)starterIndex=presetIndex;
     else {
       const chosenId=pickRandomStarter(game,null,roll);
