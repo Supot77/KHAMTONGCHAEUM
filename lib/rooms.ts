@@ -1,10 +1,11 @@
 import type {DictionaryStore} from './dictionary.ts';
 import {removeRoomPlayer} from './leave-room.ts';
 import { RoomUnavailableError } from './room-lifecycle.ts';
-import { advanceChallenge,openChallenge,debate,castVote } from './challenge.ts';
+import { advanceChallenge,openChallenge,debate,readyToVote,castVote } from './challenge.ts';
 import { validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
-import { createGame, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, resolveManually, appealReset } from './game.ts';
+import { createGame, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, assertSpellingPromptWord, confirmSpellingWord, validateSpellingExplanation, evaluateWords, resolveManually, appealReset } from './game.ts';
+import { playerName } from './player-name.ts';
 import { activeIds } from './competition.ts';
 import type { Game } from './game.ts';
 import { AiError } from './gemini.ts';
@@ -25,7 +26,7 @@ export interface RoomStore extends DictionaryStore {
   cached(model:string,words:string[]):Promise<Record<string,string[]>>;
   cache(model:string,entries:Record<string,string[]>):Promise<void>;
 }
-export type Command={action:string;code?:string;token?:string;commandId?:string;name?:unknown;names?:unknown;mode?:unknown;seconds?:unknown;setsPerRound?:unknown;randomStarter?:unknown;countdown?:unknown;text?:unknown;turn?:unknown;wordId?:unknown;eventId?:unknown;manual?:unknown;syllables?:unknown;analysis?:unknown;proposalId?:unknown;actorId?:unknown;reason?:unknown;finish?:unknown;connected?:unknown;challengeId?:unknown;useModel?:unknown};
+export type Command={action:string;code?:string;token?:string;commandId?:string;name?:unknown;names?:unknown;mode?:unknown;seconds?:unknown;setsPerRound?:unknown;randomStarter?:unknown;countdown?:unknown;text?:unknown;turn?:unknown;wordId?:unknown;eventId?:unknown;manual?:unknown;syllables?:unknown;analysis?:unknown;proposalId?:unknown;actorId?:unknown;reason?:unknown;finish?:unknown;connected?:unknown;challengeId?:unknown;useModel?:unknown;suggestedWord?:unknown;explanation?:unknown};
 export async function tokenHash(token:unknown):Promise<string> {
   if(typeof token!=='string'||token.length<32||token.length>160)throw new Error('เซสชันไม่ถูกต้อง กรุณาเข้าห้องอีกครั้ง');
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
@@ -44,7 +45,7 @@ export class RoomService {
   }
   async command(command:Command) {
     const hash=await tokenHash(command.token);const now=this.clock();
-    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','appeal','lobby','review','confirmReview','challenge','debate','vote','pickStarter','starterMode'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
+    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','confirmSpelling','explainSpelling','appeal','lobby','review','confirmReview','challenge','debate','readyVote','vote','pickStarter','starterMode'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
     if(command.action==='create') {
       const names=command.mode==='shared'&&Array.isArray(command.names)?command.names:[command.name];
       if(names.some(n=>typeof n!=='string'))throw new Error('กรุณาใส่ชื่อผู้เล่น');
@@ -69,6 +70,8 @@ export class RoomService {
     }
     if(typeof command.commandId!=='string'||command.commandId.length<8||command.commandId.length>80)throw new Error('ไม่พบรหัสคำสั่ง กรุณาลองอีกครั้ง');
     if(command.action==='confirmReview')return this.confirmReview(code,hash,command);
+    if(command.action==='confirmSpelling')return this.confirmSpellingCommand(code,hash,command);
+    if(command.action==='explainSpelling')return this.explainSpellingCommand(code,hash,command);
     if(command.action==='submit')return this.submitCommand(code,hash,command);
     // Cache hits are independent of model readiness, cooldown and in-flight jobs.
     let opening:{text:string;analysis:WordAnalysis}|null=null;
@@ -82,7 +85,7 @@ export class RoomService {
     }
     const updated=await this.mutate(code,game=>{
       expireSubmission(game,now);
-      if(game.submission&&['pass','challenge','accept','reject','editWord','appeal'].includes(command.action))throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
+      if(game.submission&&['pass','challenge','accept','reject','editWord','confirmSpelling','explainSpelling','appeal'].includes(command.action))throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
       let player=game.players.find(p=>p.tokenHash===hash);
       if(command.action==='join'){
         if(player)return player.id;
@@ -100,9 +103,10 @@ export class RoomService {
       advanceChallenge(game,now);
       const host=player.id===game.hostId;
       const actor=game.mode==='shared'&&host&&typeof command.actorId==='string'?command.actorId:player.id;
-      if(['debate','vote'].includes(command.action)&&(!game.challenge||game.challenge.id!==command.challengeId))throw new Error('ชาเลนจ์เปลี่ยนแล้ว กรุณารอข้อมูลล่าสุด');
+      if(['debate','readyVote','vote'].includes(command.action)&&(!game.challenge||game.challenge.id!==command.challengeId))throw new Error('ชาเลนจ์เปลี่ยนแล้ว กรุณารอข้อมูลล่าสุด');
       if(command.action==='challenge'){if(game.deadline!==null&&now>=game.deadline)throw new Error('หมดเวลาแล้ว กรุณารอผลเซ็ต');openChallenge(game,actor,String(command.wordId),Number(command.turn),command.reason,now);}
       if(command.action==='debate')debate(game,actor,command.text,command.finish===true,now);
+      if(command.action==='readyVote')readyToVote(game,actor,host);
       if(command.action==='vote')castVote(game,actor,command.connected,now);
       if(['start','retry','end','reject','accept','appeal','lobby','confirmReview','pickStarter','starterMode'].includes(command.action)&&!host)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
       if(command.action==='starterMode'){
@@ -167,6 +171,111 @@ export class RoomService {
       }
     }
     throw new Error('ห้องกำลังอัปเดต กรุณาลองออกจากห้องอีกครั้ง');
+  }
+  async confirmSpellingCommand(code:string,hash:string,command:Command){
+    const now=this.clock(),wordId=String(command.wordId??''),suggestedWord=validateWord(command.suggestedWord);
+    const row=await this.store.read(code);if(!row)throw new RoomUnavailableError();
+    const player=row.game.players.find(p=>p.tokenHash===hash);if(!player)throw new Error('คุณไม่ได้อยู่ในห้องนี้');
+    if(row.game.processed.includes(command.commandId!))return publicGame(row.game,row.revision,player.id,now);
+    const word=assertSpellingPromptWord(row.game,wordId);
+    const ownerAllowed=row.game.mode==='shared'?player.id===row.game.hostId:word.playerId===player.id;
+    if(!ownerAllowed)throw new Error('ยืนยันคำสะกดได้เฉพาะเจ้าของคำในรอบนี้เท่านั้น');
+    if(suggestedWord.normalize('NFC').trim()===word.text.normalize('NFC').trim()||!word.analysis!.suggestions.some(s=>s.normalize('NFC').trim()===suggestedWord.normalize('NFC').trim())){
+      throw new Error('คำที่เลือกไม่ตรงกับคำแนะนำของโมเดล');
+    }
+    const originalText=word.text,originalAnalysis=word.analysis!;
+    const roundId=row.game.roundId;
+    const existingMap=row.game.manual?{}:await this.store.analyses(this.provider.model,[suggestedWord,originalText]);
+    let confirmedAnalysis:WordAnalysis|undefined=existingMap[suggestedWord];
+    let analysisSource:'database'|'model'='database';
+    if(confirmedAnalysis?.misspelled){const {misspelled:_,...clean}=confirmedAnalysis;confirmedAnalysis=clean;}
+    if(!confirmedAnalysis&&!row.game.manual&&this.provider.configured){
+      try{
+        const fresh=await this.provider.analyze([suggestedWord]);
+        if(fresh[suggestedWord]){
+          const {misspelled:_,...clean}=fresh[suggestedWord];
+          confirmedAnalysis=clean;
+          analysisSource='model';
+          await this.store.saveAnalyses(this.provider.model,{[suggestedWord]:clean});
+        }
+      }catch{/* Fallback to background /api/check if AI is temporarily busy. */}
+    }
+    const expectedCorrectionReason=`แก้รูปสะกดเป็น “${suggestedWord}”`;
+    const cachedOrig=existingMap[originalText];
+    if(!(cachedOrig?.category==='other'&&cachedOrig.reason===expectedCorrectionReason&&cachedOrig.suggestions[0]===suggestedWord)){
+      const typoRecord=validateAnalysis(originalText,{syllables:originalAnalysis.syllables,category:'other',nounType:'none',reason:expectedCorrectionReason,suggestions:[suggestedWord],titleContext:''});
+      await this.store.saveAnalyses(this.provider.model,{[originalText]:typoRecord},'players',{action:'spelling-confirmation',roomCode:code,playerId:player.id,originalWord:originalText,correctedWord:suggestedWord});
+    }
+    if(!await this.store.touch(code,this.clock()))throw new RoomUnavailableError();
+    const updated=await this.mutate(code,game=>{
+      const p=game.players.find(x=>x.tokenHash===hash);if(!p)throw new Error('คุณไม่ได้อยู่ในห้องนี้');
+      if(game.processed.includes(command.commandId!))return p.id;
+      if(game.roundId!==roundId)throw new Error('รอบเกมเปลี่ยนแล้ว กรุณาตรวจข้อมูลล่าสุด');
+      const target=assertSpellingPromptWord(game,wordId);
+      const allowed=game.mode==='shared'?p.id===game.hostId:target.playerId===p.id;
+      if(!allowed)throw new Error('ยืนยันคำสะกดได้เฉพาะเจ้าของคำในรอบนี้เท่านั้น');
+      const {word:confirmed}=confirmSpellingWord(game,wordId,suggestedWord,this.clock());
+      if(confirmedAnalysis&&!game.manual){
+        confirmed.analysisSource=analysisSource;
+        applyAnalyses(game,game.roundId,[{id:confirmed.id,analysis:confirmedAnalysis}],this.clock());
+      }
+      game.processed=[...game.processed,command.commandId!].slice(-300);
+      return p.id;
+    });
+    return publicGame(updated.game,updated.revision,updated.value,this.clock());
+  }
+  async explainSpellingCommand(code:string,hash:string,command:Command){
+    const now=this.clock(),wordId=String(command.wordId??''),explanation=validateSpellingExplanation(command.explanation);
+    const row=await this.store.read(code);if(!row)throw new RoomUnavailableError();
+    const player=row.game.players.find(p=>p.tokenHash===hash);if(!player)throw new Error('คุณไม่ได้อยู่ในห้องนี้');
+    if(row.game.processed.includes(command.commandId!))return publicGame(row.game,row.revision,player.id,now);
+    const word=assertSpellingPromptWord(row.game,wordId);
+    const ownerAllowed=row.game.mode==='shared'?player.id===row.game.hostId:word.playerId===player.id;
+    if(!ownerAllowed)throw new Error('อธิบายคำได้เฉพาะเจ้าของคำในรอบนี้เท่านั้น');
+    const roundId=row.game.roundId,wordText=word.text,originalAnalysis=word.analysis!;
+    let revisedAnalysis:WordAnalysis|undefined;
+    if(this.provider.configured&&!row.game.manual){
+      const proposal:WordAnalysis={syllables:originalAnalysis.syllables,category:'noun',nounType:'common',reason:explanation,suggestions:[],titleContext:''};
+      const review=await this.provider.reviewAnalysis({
+        word:wordText,
+        original:originalAnalysis,
+        proposal,
+        request:`เจ้าของคำยืนยันว่าสะกดคำนี้ถูกต้องและไม่ใช่คำอื่น พร้อมอธิบายว่า: ${explanation} กรุณาตรวจสอบคำ “${wordText}” อีกครั้งว่าเป็นคำนามหรือชื่อเฉพาะที่ใช้ได้หรือไม่`,
+      });
+      const validated=validateAnalysis(wordText,review.analysis);
+      const {misspelled:_,...clean}=validated;
+      revisedAnalysis=clean;
+      if(clean.category!=='uncertain'){
+        await this.store.saveAnalyses(this.provider.model,{[wordText]:clean});
+      }
+    }
+    if(!await this.store.touch(code,this.clock()))throw new RoomUnavailableError();
+    const updated=await this.mutate(code,game=>{
+      const p=game.players.find(x=>x.tokenHash===hash);if(!p)throw new Error('คุณไม่ได้อยู่ในห้องนี้');
+      if(game.processed.includes(command.commandId!))return p.id;
+      if(game.roundId!==roundId)throw new Error('รอบเกมเปลี่ยนแล้ว กรุณาตรวจข้อมูลล่าสุด');
+      const target=assertSpellingPromptWord(game,wordId);
+      const allowed=game.mode==='shared'?p.id===game.hostId:target.playerId===p.id;
+      if(!allowed)throw new Error('อธิบายคำได้เฉพาะเจ้าของคำในรอบนี้เท่านั้น');
+      target.spellingResolved=true;
+      target.spellingExplanation=explanation;
+      if(revisedAnalysis){
+        target.analysisSource='model';
+        applyAnalyses(game,game.roundId,[{id:target.id,analysis:revisedAnalysis}],this.clock());
+        if(revisedAnalysis.category==='noun'&&game.status==='playing'){
+          game.notice=`${playerName(game,target.playerId)} อธิบายคำ “${wordText}” แล้ว — โมเดลรับรองคำ`;
+        }else if(revisedAnalysis.category==='uncertain'){
+          game.notice=`${playerName(game,target.playerId)} อธิบายคำ “${wordText}” แล้ว — รอตรวจทานเพิ่มเติม`;
+        }
+      }else{
+        target.analysis={...originalAnalysis,category:'uncertain',nounType:'none',misspelled:undefined,reason:`คำอธิบายจากผู้เล่น: ${explanation}`};
+        evaluateWords(game,this.clock());
+        game.notice=`${playerName(game,target.playerId)} อธิบายคำ “${wordText}” แล้ว`;
+      }
+      game.processed=[...game.processed,command.commandId!].slice(-300);
+      return p.id;
+    });
+    return publicGame(updated.game,updated.revision,updated.value,this.clock());
   }
   async submitCommand(code:string,hash:string,command:Command){
     const id=command.commandId!,text=validateWord(command.text),turn=Number(command.turn),receivedAt=this.clock();

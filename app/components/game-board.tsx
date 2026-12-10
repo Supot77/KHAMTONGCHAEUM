@@ -23,6 +23,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { ChallengePanel } from './challenge-panel';
+import { SpellingPromptDialog } from './spelling-prompt-dialog';
 import { verificationLabel } from '@/lib/verification-label';
 import { describeElimination } from '@/lib/elimination-reason';
 import { RoundReview } from './round-review';
@@ -56,6 +57,8 @@ export function GameBoard({
   const [noticeDismissed, setNoticeDismissed] = useState('');
   const [editingWordId, setEditingWordId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
+  const [dismissedSpelling, setDismissedSpelling] = useState<Record<string, boolean>>({});
+  const [openSpellingId, setOpenSpellingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<{
     turn: number;
     remainingMs: number | null;
@@ -103,6 +106,24 @@ export function GameBoard({
     (remaining === null || remaining > 0);
   const reset = game.events.at(-1);
   const showReset = reset && noticeDismissed !== reset.id;
+  const spellingPrompts =
+    game.status === 'playing' ? (game.spellingPrompts ?? []) : [];
+  const ownedSpellingPrompts = spellingPrompts.filter((p) =>
+    game.mode === 'shared' ? game.isHost : game.youId === p.playerId
+  );
+  const activeSpellingPrompt =
+    ownedSpellingPrompts.find((p) => p.id === openSpellingId) ??
+    ownedSpellingPrompts.find(
+      (p) => !dismissedSpelling[`${p.id}:${p.text}`]
+    ) ??
+    null;
+
+  function closeSpellingPopup() {
+    if (!activeSpellingPrompt) return;
+    const key = `${activeSpellingPrompt.id}:${activeSpellingPrompt.text}`;
+    setOpenSpellingId(null);
+    setDismissedSpelling((prev) => ({ ...prev, [key]: true }));
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -567,7 +588,7 @@ export function GameBoard({
             {game.status === 'ended'
               ? 'จบช่วงคำแล้ว'
               : debating
-                ? 'กำลังชาเลนจ์'
+                ? 'โหมดชาเลนจ์ · ไม่จำกัดเวลา'
                 : 'วงกำลังเล่น'}
           </span>
           <span>
@@ -828,6 +849,82 @@ export function GameBoard({
           send={send}
         />
 
+        {activeSpellingPrompt && (
+          <SpellingPromptDialog
+            key={`${activeSpellingPrompt.id}:${activeSpellingPrompt.text}`}
+            prompt={activeSpellingPrompt}
+            ownerName={playerName(game, activeSpellingPrompt.playerId)}
+            busy={busy}
+            onConfirm={async (suggestedWord) => {
+              const ok = await send('confirmSpelling', {
+                wordId: activeSpellingPrompt.id,
+                suggestedWord,
+              });
+              if (ok) setOpenSpellingId(null);
+              return ok;
+            }}
+            onExplain={async (explanation) => {
+              const ok = await send('explainSpelling', {
+                wordId: activeSpellingPrompt.id,
+                explanation,
+              });
+              if (ok) setOpenSpellingId(null);
+              return ok;
+            }}
+            onClose={closeSpellingPopup}
+          />
+        )}
+
+        {game.status === 'playing' && Boolean(spellingPrompts.length) && (
+          <section
+            className="uncertain-box"
+            aria-label="คำที่รอยืนยันการสะกด"
+          >
+            <div className="uncertain-head">
+              <strong>
+                <AlertCircle size={18} aria-hidden="true" />
+                คำที่รอยืนยันตัวสะกด ({spellingPrompts.length})
+              </strong>
+              <span>โมเดลถามเจ้าของคำว่าหมายถึงคำที่แนะนำหรือไม่</span>
+            </div>
+            <div className="uncertain-list">
+              {spellingPrompts.map((p) => {
+                const isOwner =
+                  game.mode === 'shared'
+                    ? game.isHost
+                    : game.youId === p.playerId;
+                return (
+                  <div key={p.id} className="uncertain-item">
+                    <div className="uncertain-item-top">
+                      <div>
+                        <strong>
+                          “{p.text}” → “{p.suggestions[0]}”
+                        </strong>
+                        <small>
+                          คำของ {playerName(game, p.playerId)}
+                          {p.playNumber ? ` (ตาที่ ${p.playNumber})` : ''}
+                        </small>
+                      </div>
+                      {isOwner ? (
+                        <button
+                          type="button"
+                          className="button subtle small-button"
+                          disabled={busy || sending || debating}
+                          onClick={() => setOpenSpellingId(p.id)}
+                        >
+                          เปิดหน้าต่างยืนยัน
+                        </button>
+                      ) : (
+                        <small>รอ {playerName(game, p.playerId)} ยืนยัน</small>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {game.status === 'playing' &&
           Boolean(game.uncertainWords?.length) && (
             <section
@@ -955,7 +1052,7 @@ export function GameBoard({
             </section>
           )}
 
-        {game.status === 'playing' && (
+        {game.status === 'playing' && !debating && (
           <div
             key={isTurn ? `turn-${game.turnNumber}` : 'waiting'}
             className={`submit-area ${isTurn ? 'is-your-turn' : 'waiting-turn'}`}

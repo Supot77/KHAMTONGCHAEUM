@@ -7,7 +7,9 @@ type Session={code:string;token:string};
 type ProviderStatus={configured:boolean;model:string};
 const STORAGE='khamtongchaeum-session-v1';
 async function request<T=PublicGame>(path:string,body?:unknown):Promise<T>{
-  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(['/api/check','/api/review'].includes(path)?55000:15000)}:{cache:'no-store'});
+  const action=body&&typeof body==='object'?String((body as {action?:unknown}).action??''):'';
+  const longTimeout=['/api/check','/api/review'].includes(path)||(path==='/api/room'&&['confirmSpelling','explainSpelling'].includes(action));
+  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(longTimeout?55000:15000)}:{cache:'no-store'});
   const data=await response.json() as T & {error?:string;code?:string};if(data.code==='ROOM_UNAVAILABLE')throw new RoomUnavailableError();if(!response.ok)throw new Error(data.error??'เชื่อมต่อไม่ได้ กรุณาลองใหม่');return data;
 }
 export function useRoom(autoCheck=true){

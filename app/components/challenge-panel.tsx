@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Flag, MessageCircle, Vote } from 'lucide-react';
+import { Flag, MessageCircle, Vote, CheckCircle2 } from 'lucide-react';
 import { playerName } from '@/lib/player-name';
 import type { PublicGame } from '@/lib/game';
 
@@ -11,7 +11,7 @@ type Props = {
   send: (action: string, payload?: Record<string, unknown>) => Promise<boolean>;
 };
 
-export function ChallengePanel({ game, busy, now, send }: Props) {
+export function ChallengePanel({ game, busy, send }: Props) {
   const challenge = game.challenge;
   const last = game.chain.at(-1);
   const shared = game.mode === 'shared' && game.isHost;
@@ -40,10 +40,17 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
   if (challenge) {
     const speaker =
       challenge.phase === 'owner' ? challenge.ownerId : challenge.challengerId;
+    const isDebating = ['owner', 'challenger'].includes(challenge.phase);
     const canSpeak =
       game.status === 'playing' &&
-      ['owner', 'challenger'].includes(challenge.phase) &&
+      isDebating &&
       (shared || game.youId === speaker);
+    const readyIds = challenge.readyIds ?? [];
+    const youReady = readyIds.includes(game.youId);
+    const canPressReady =
+      game.status === 'playing' &&
+      isDebating &&
+      (shared || game.isHost || (!youReady && game.players.some((p) => p.active && p.id === game.youId)));
     const voters = game.players.filter((p) => challenge.voterIds.includes(p.id));
     const voterId = shared
       ? voters.some((p) => p.id === voteActor)
@@ -51,26 +58,25 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
         : (voters.find((p) => !challenge.votedIds.includes(p.id))?.id ??
           voters[0]?.id)
       : game.youId;
-    const seconds =
-      challenge.deadline === null
-        ? null
-        : Math.max(0, Math.ceil((challenge.deadline - now) / 1000));
 
     return (
-      <section className="challenge-panel" aria-label="ชาเลนจ์คำเชื่อม">
+      <section
+        className={`challenge-panel ${isDebating || challenge.phase === 'vote' ? 'is-mode-active' : ''}`}
+        aria-label="โหมดชาเลนจ์คำเชื่อม"
+      >
         <div className="panel-heading">
           <h2>
-            <MessageCircle size={18} aria-hidden="true" /> ชาเลนจ์
+            <MessageCircle size={18} aria-hidden="true" /> โหมดชาเลนจ์
           </h2>
-          <strong>
-            {seconds !== null
-              ? `${seconds} วินาที`
-              : challenge.phase === 'judging'
-                ? 'รอคำตัดสิน'
+          <span className="challenge-mode-badge">
+            {challenge.phase === 'vote'
+              ? 'กำลังโหวต · ไม่จำกัดเวลา'
+              : isDebating
+                ? 'คุยและกดพร้อมโหวต · ไม่จำกัดเวลา'
                 : challenge.phase === 'cancelled'
                   ? 'ยุติแล้ว'
                   : 'ตัดสินแล้ว'}
-          </strong>
+          </span>
         </div>
 
         <p className="challenge-pair">
@@ -94,63 +100,97 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
           </p>
         )}
 
-        {['owner', 'challenger'].includes(challenge.phase) && (
-          <p className="challenge-phase">
-            ช่วงพูดของ {name(speaker)} (คนละ 60 วินาที)
-          </p>
-        )}
-
-        {canSpeak && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send('debate', {
-                challengeId: challenge.id,
-                actorId: speaker,
-                text: argument,
-                finish: true,
-              });
-              setArgument('');
-            }}
-          >
-            <label className="field-label">
-              คำชี้แจงของ {name(speaker)}
-              <textarea
-                key={`${challenge.id}:${challenge.phase}`}
-                value={argument}
-                onChange={(e) =>
-                  setArgument(e.target.value.replace(/[\r\n]/g, ' '))
-                }
-                maxLength={1000}
-                placeholder="อธิบายว่าคำสองคำเชื่อมกันหรือไม่ อย่างไร"
-              />
-            </label>
-            <div className="challenge-actions">
-              <button
-                className="button subtle"
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  send('debate', {
+        {isDebating && (
+          <div className="challenge-debate-box">
+            <p className="challenge-phase">
+              ช่วงคุยกันระหว่าง {name(challenge.ownerId)} กับ{' '}
+              {name(challenge.challengerId)} (ไม่จำกัดเวลา)
+            </p>
+            {canSpeak && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send('debate', {
                     challengeId: challenge.id,
                     actorId: speaker,
                     text: argument,
-                  })
-                }
+                    finish: true,
+                  });
+                  setArgument('');
+                }}
               >
-                บันทึกคำชี้แจง
-              </button>
-              <button className="button primary" disabled={busy} type="submit">
-                จบช่วงพูด
-              </button>
+                <label className="field-label">
+                  คำชี้แจงของ {name(speaker)} (ไม่บังคับ)
+                  <textarea
+                    key={`${challenge.id}:${challenge.phase}`}
+                    value={argument}
+                    onChange={(e) =>
+                      setArgument(e.target.value.replace(/[\r\n]/g, ' '))
+                    }
+                    maxLength={1000}
+                    placeholder="อธิบายว่าคำสองคำเชื่อมกันหรือไม่ อย่างไร"
+                  />
+                </label>
+                {argument.trim() && (
+                  <div className="challenge-actions">
+                    <button
+                      className="button subtle"
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        send('debate', {
+                          challengeId: challenge.id,
+                          actorId: speaker,
+                          text: argument,
+                          finish: false,
+                        })
+                      }
+                    >
+                      บันทึกคำชี้แจง
+                    </button>
+                    <button className="button primary" disabled={busy} type="submit">
+                      ส่งคำชี้แจงและพร้อมโหวต
+                    </button>
+                  </div>
+                )}
+              </form>
+            )}
+            <div className="challenge-actions">
+              {canPressReady ? (
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() =>
+                    send('readyVote', {
+                      challengeId: challenge.id,
+                      actorId: shared ? speaker : game.youId,
+                    })
+                  }
+                >
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  {shared
+                    ? 'พร้อมโหวต · เปิดให้เพื่อนโหวต'
+                    : game.isHost
+                      ? 'เปิดช่วงโหวตเลย'
+                      : 'พร้อมโหวต'}
+                </button>
+              ) : (
+                youReady && (
+                  <span className="challenge-ready-note">
+                    <CheckCircle2 size={16} aria-hidden="true" />{' '}
+                    คุณกดพร้อมโหวตแล้ว รออีกฝ่ายหรือเจ้าของห้องเปิดโหวต
+                  </span>
+                )
+              )}
             </div>
-          </form>
+          </div>
         )}
 
         {challenge.phase === 'vote' && (
-          <div>
+          <div className="challenge-vote-box">
             <p className="challenge-phase">
-              <Vote size={18} aria-hidden="true" /> ผู้เล่นที่เหลือโหวต (
+              <Vote size={18} aria-hidden="true" /> ผู้เล่นที่เหลือโหวตตัดสิน (
               {challenge.votesCast}/{challenge.voterIds.length} คน)
             </p>
             {shared && (
@@ -201,10 +241,10 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
                 </button>
               </div>
             ) : (
-              <p>เจ้าของคำและผู้ชาเลนจ์ไม่มีสิทธิ์โหวต</p>
+              <p>เจ้าของคำและผู้ชาเลนจ์ไม่มีสิทธิ์โหวต รอเพื่อนที่เหลือเลือก</p>
             )}
             <small>
-              ผลโหวตจะเปิดเมื่อตัดสิน หากเสียงเท่ากันหรือไม่มีเสียง ให้ถือว่าคำเชื่อมกัน (ตัดสินโดยผู้เล่น ไม่ใช้โมเดล)
+              เมื่อโหวตครบทุกคน ระบบจะตัดสินผู้ชนะ (+2 แต้ม) แล้วกลับไปเล่นต่อตามกติกา
             </small>
           </div>
         )}
@@ -244,7 +284,7 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
           <Flag size={18} aria-hidden="true" />
           <span>
             <strong>สงสัยว่า “{last.text}” ไม่เชื่อมกัน?</strong>
-            <small>กดเพื่อเปิดชาเลนจ์ให้เพื่อนในวงโหวต (ชนะได้ +2 แต้ม)</small>
+            <small>เข้าโหมดชาเลนจ์ (ไม่จำกัดเวลา · กดพร้อมโหวตแล้วโหวตตัดสิน)</small>
           </span>
         </span>
         <span className="challenge-trigger-pill">ชาเลนจ์คำนี้</span>
@@ -282,14 +322,14 @@ export function ChallengePanel({ game, busy, now, send }: Props) {
           />
         </label>
         <p>
-          ดีเบตคนละ 60 วินาที โหวต 30 วินาที ผู้แพ้ตกรอบในเซ็ตนี้และผู้ชนะได้ 2 แต้ม
+          โหมดชาเลนจ์ไม่จำกัดเวลา คุยกันแล้วกดพร้อมโหวต จากนั้นผู้เล่นที่เหลือโหวตตัดสิน (ผู้ชนะได้ 2 แต้ม)
         </p>
         <button
           className="button subtle"
           type="submit"
           disabled={busy || !reason.trim()}
         >
-          เปิดชาเลนจ์
+          เข้าโหมดชาเลนจ์
         </button>
       </form>
     </details>

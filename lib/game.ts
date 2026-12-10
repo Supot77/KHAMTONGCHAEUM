@@ -2,12 +2,12 @@ import {playerName} from './player-name.ts';
 import { prepareCompetition,eliminate,nextActiveIndex,activeIds } from './competition.ts';
 import type { Competition } from './competition.ts';
 import type { Challenge } from './challenge.ts';
-import { validateAnalysis, nounDecision } from './word-analysis.ts';
+import { validateAnalysis, nounDecision, isSpellingPrompt } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
 export type Mode = 'shared' | 'online';
 export type Player = { id: string; name: string; tokenHash: string };
 export type Verification={duplicateKind?:'word'|'syllable';status:'waiting_analysis'|'waiting_previous'|'valid'|'duplicate'|'not_noun'|'review'|'manual';repeated:string[];previousId:string|null;applied:boolean};
-export type Word = { id: string; playNumber?:number; phaseId?:string; text: string; playerId: string | null; previousId: string | null; syllables: string[] | null; check: 'pending' | 'valid' | 'error' | 'review'; analysis?:WordAnalysis; languageStatus?:'queued'|'analyzing'|'ready'|'uncertain'|'error'; analysisSource?:'database'|'model'; verification?:Verification; manual?: boolean; at: number };
+export type Word = { id: string; playNumber?:number; phaseId?:string; text: string; playerId: string | null; previousId: string | null; syllables: string[] | null; check: 'pending' | 'valid' | 'error' | 'review'; analysis?:WordAnalysis; languageStatus?:'queued'|'analyzing'|'ready'|'uncertain'|'error'; analysisSource?:'database'|'model'; verification?:Verification; manual?: boolean; spellingResolved?: boolean; spellingExplanation?: string; at: number };
 export type ResetEvent = { id: string; duplicateKind?:'word'|'syllable';turn?:number;previousTurn?:number;previousPlayerId?:string|null;previousPlayerName?:string;resumeId?:string; at: number; reason: 'duplicate' | 'human' | 'not_noun'; explanation?:string; suggestions?:string[]; word: string; wordId: string; previous: string; previousId: string; playerName: string; playerId: string; syllables: string[]; reusable: {text:string; playerName:string}[]; removed: Word[]; appealed?: boolean };
 export type Review = {id:string; wordId:string; playerId:string; analysis:WordAnalysis; model?:string; status?:'draft'|'checking'|'answered'|'error'|'confirming'|'approved'; requestId?:string; leaseUntil?:number; response?:{verdict:'agree'|'revise'|'uncertain';analysis:WordAnalysis;reason:string}; error?:string; approvedId?:string; approvedAnalysis?:WordAnalysis};
 export type RoundResult = {loserId:string;reason:'duplicate'|'not_noun'|'human'|'timeout'|'surrender'|'challenge'|'leave';at:number};
@@ -239,6 +239,47 @@ export function evaluateWords(game:Game,now:number){
     if(live&&(status==='duplicate'||status==='not_noun'))rollback(game,current.id,status==='duplicate'?'duplicate':'not_noun',repeated,now,exact);
   }
 }
+export function isWordSpellingPrompt(word:Word):boolean {
+  return Boolean(!word.manual && !word.spellingResolved && word.analysis && isSpellingPrompt(word.analysis) && word.analysis.suggestions.some(s=>normalize(s)!==normalize(word.text)));
+}
+export function validateSpellingExplanation(input:unknown):string {
+  if(typeof input!=='string')throw new Error('กรุณาอธิบายเพิ่มเติมเกี่ยวกับคำนี้');
+  const clean=normalize(input).replace(/[\r\n]+/g,' ').trim();
+  if(!clean||clean.length>500||/[\u0000-\u001f\u007f]/.test(clean))throw new Error('คำอธิบายต้องมี 1–500 ตัวอักษร');
+  return clean;
+}
+export function assertSpellingPromptWord(game:Game,wordId:string):Word {
+  if(game.status!=='playing')throw new Error('ยืนยันคำสะกดได้ระหว่างเล่นเท่านั้น');
+  if(game.startCountdown)throw new Error('กำลังนับถอยหลัง เตรียมตัวเริ่มเกม');
+  if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))throw new Error('กำลังชาเลนจ์ รอผลก่อนยืนยันคำ');
+  if(game.submission)throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
+  const word=game.chain.find(w=>w.id===wordId);
+  if(!word||!word.playerId||(word.phaseId&&word.phaseId!==game.roundId))throw new Error('ไม่พบคำที่ต้องการยืนยัน');
+  if(!isWordSpellingPrompt(word))throw new Error('คำนี้ไม่ได้รอยืนยันการสะกด');
+  return word;
+}
+export function confirmSpellingWord(game:Game,wordId:string,suggestedInput:unknown,now:number):{word:Word;previousText:string;previousAnalysis:WordAnalysis} {
+  const word=assertSpellingPromptWord(game,wordId);
+  const nextText=validateWord(suggestedInput);
+  if(normalize(nextText)===normalize(word.text))throw new Error('กรุณาเลือกคำที่ต้องการแก้ไข');
+  if(!word.analysis!.suggestions.some(s=>normalize(s)===normalize(nextText)))throw new Error('คำที่เลือกไม่ตรงกับคำแนะนำของโมเดล');
+  const previousText=word.text,previousAnalysis=word.analysis!;
+  word.text=nextText;
+  word.syllables=null;
+  word.analysis=undefined;
+  word.analysisSource=undefined;
+  word.manual=false;
+  word.spellingResolved=true;
+  word.spellingExplanation=undefined;
+  word.check='pending';
+  word.languageStatus='queued';
+  word.verification={status:'waiting_analysis',repeated:[],previousId:word.previousId,applied:false};
+  game.aiError=null;
+  game.nextCheckAt=0;
+  game.notice=`${playerName(game,word.playerId)} ยืนยันคำเป็น “${nextText}”`;
+  evaluateWords(game,now);
+  return {word,previousText,previousAnalysis};
+}
 export function editUncertainWord(game:Game,wordId:string,input:unknown,now:number):Word {
   if(game.status!=='playing')throw new Error('แก้คำได้ระหว่างเล่นเท่านั้น');
   if(game.startCountdown)throw new Error('กำลังนับถอยหลัง เตรียมตัวเริ่มเกม');
@@ -284,9 +325,11 @@ export function publicGame(game:Game,revision:number,youId:string,now=Date.now()
   const reviewing=game.status==='ended'&&!game.continuation;
   const challenge=game.challenge;
   const publicChallenge=challenge?(({votes,...rest})=>({...rest,votesCast:Object.keys(votes).length,votedIds:Object.keys(votes),youVote:votes[youId]??null, tally:['resolved','judging'].includes(challenge.phase)?{yes:Object.values(votes).filter(Boolean).length,no:Object.values(votes).filter(v=>!v).length}:null}))(challenge):null;
-  const uncertainWords=['playing'].includes(game.status)?game.chain.filter(w=>w.playerId&&(!w.phaseId||w.phaseId===game.roundId)&&!w.manual&&(w.check==='review'||w.languageStatus==='uncertain')).map(w=>({id:w.id,text:w.text,playerId:w.playerId!,playNumber:w.playNumber??0,reason:w.analysis?.reason??'',suggestions:w.analysis?.suggestions??[],syllables:w.syllables})):[];
+  const reviewPool=['playing'].includes(game.status)?game.chain.filter(w=>w.playerId&&(!w.phaseId||w.phaseId===game.roundId)&&!w.manual&&(w.check==='review'||w.languageStatus==='uncertain')):[];
+  const spellingPrompts=reviewPool.filter(isWordSpellingPrompt).map(w=>({id:w.id,text:w.text,playerId:w.playerId!,playNumber:w.playNumber??0,reason:w.analysis?.reason??'',suggestions:w.analysis!.suggestions.filter(s=>normalize(s)!==normalize(w.text)),syllables:w.syllables}));
+  const uncertainWords=reviewPool.filter(w=>!isWordSpellingPrompt(w)).map(w=>({id:w.id,text:w.text,playerId:w.playerId!,playNumber:w.playNumber??0,reason:w.analysis?.reason??'',suggestions:w.analysis?.suggestions??[],syllables:w.syllables}));
   const pendingWords=['playing','ended'].includes(game.status)?(game.status==='ended'?roundWords(game):game.chain).filter(w=>w.playerId&&!w.manual&&w.check!=='valid').map(w=>({id:w.id,text:w.text,playerId:w.playerId!,check:w.check,languageStatus:w.languageStatus??'queued'})):[];
-  return {...safe,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:game.startCountdown?[]:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],uncertainWords,pendingWords,wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
+  return {...safe,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:game.startCountdown?[]:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],spellingPrompts,uncertainWords,pendingWords,wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
 }
 export type PublicGame = ReturnType<typeof publicGame>;
 

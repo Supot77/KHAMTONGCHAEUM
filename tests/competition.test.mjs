@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGame,startRound,submitWord,finishRound,publicGame,advanceTimeout} from '../lib/game.ts';
-import {openChallenge,debate,castVote,advanceChallenge,resolveChallenge} from '../lib/challenge.ts';
+import {openChallenge,debate,readyToVote,castVote,advanceChallenge,resolveChallenge} from '../lib/challenge.ts';
 
 function setup(n=4){const g=createGame('ABCDEF','shared',Array.from({length:n},(_,i)=>`คน ${i+1}`),'hash',30,0);startRound(g,{text:'ทะเล',syllables:['ทะ','เล']},1000);return g;}
 function loss(g,id,now=2000){finishRound(g,id,'human',now);}
@@ -45,7 +45,30 @@ test('disconnected verdict gives challenger two bonus points and eliminates owne
  const g=setup(3);challenge(g);const [owner,voter,challenger]=g.players.map(p=>p.id);debate(g,owner,'คำชี้แจง',true,3000);debate(g,challenger,'คำโต้แย้ง',true,4000);castVote(g,voter,false,5000);
  assert.equal(g.result.loserId,owner);assert.equal(g.competition.totals[challenger],3);assert.equal(g.challenge.result.connected,false);
 });
-test('60/60/30 deadlines advance from server time; no votes and ties resolve by player vote rules without model',()=>{
- const g=setup();challenge(g);advanceChallenge(g,62000);assert.equal(g.challenge.phase,'challenger');advanceChallenge(g,122000);assert.equal(g.challenge.phase,'vote');advanceChallenge(g,152000);assert.equal(g.challenge.phase,'resolved');assert.equal(g.challenge.result.by,'vote');assert.equal(g.challenge.result.connected,true);assert.equal(g.status,'ended');
- const h=setup();challenge(h);debate(h,h.players[0].id,'ชี้แจง',true,3000);debate(h,h.players[2].id,'โต้แย้ง',true,4000);castVote(h,h.players[1].id,true,5000);castVote(h,h.players[3].id,false,5000);assert.equal(h.challenge.phase,'resolved');assert.equal(h.challenge.result.by,'vote');assert.equal(h.challenge.result.connected,true);assert.equal(h.status,'ended');
+test('challenge mode has no time limit, advances when players press readyVote, and resolves ties by vote rules',()=>{
+ const g=setup();g.mode='online';challenge(g);
+ assert.equal(g.challenge.deadline,null);
+ assert.equal(advanceChallenge(g,999999),false);
+ assert.equal(g.challenge.phase,'owner');
+
+ // Debaters press readyToVote in online mode
+ readyToVote(g,g.players[0].id);
+ assert.equal(g.challenge.phase,'challenger');
+ assert.equal(g.challenge.deadline,null);
+ readyToVote(g,g.players[2].id);
+ assert.equal(g.challenge.phase,'vote');
+ assert.equal(g.challenge.deadline,null);
+
+ // Voting is also untimed; tie resolves by vote rules
+ castVote(g,g.players[1].id,true,1000000);
+ castVote(g,g.players[3].id,false,1000001);
+ assert.equal(g.challenge.phase,'resolved');
+ assert.equal(g.challenge.result.by,'vote');
+ assert.equal(g.challenge.result.connected,true);
+ assert.equal(g.status,'ended');
+
+ // Shared mode opens voting with a single readyToVote press
+ const s=setup();challenge(s);
+ readyToVote(s,s.players[0].id);
+ assert.equal(s.challenge.phase,'vote');
 });

@@ -2294,6 +2294,38 @@ input[type='checkbox'] {
   background: var(--color-surface-subtle);
 }
 
+.challenge-panel.is-mode-active {
+  border: 2px solid var(--color-violet);
+  background: var(--color-soft);
+  box-shadow: 0 4px 0 var(--color-card-lip);
+}
+
+.challenge-mode-badge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-xs);
+  background: var(--color-violet);
+  color: var(--color-violet-ink);
+  white-space: nowrap;
+}
+
+.challenge-debate-box,
+.challenge-vote-box {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-soft-border);
+}
+
+.challenge-ready-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-mint-ink);
+}
+
 .challenge-panel h2 {
   display: flex;
   align-items: center;
@@ -2757,6 +2789,69 @@ input[type='checkbox'] {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-3);
+}
+
+.spelling-question {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-warn-border);
+  background: var(--color-warn-bg);
+  margin-bottom: var(--space-5);
+}
+
+.spelling-question-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-warn-ink);
+}
+
+.spelling-target {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.spelling-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.spelling-word-chip {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spelling-word-chip.is-selected {
+  border-color: var(--color-violet);
+  background: var(--color-soft);
+  color: var(--color-violet-dark);
+}
+
+.spelling-reason {
+  font-size: 13px;
+  color: var(--color-ink-secondary);
+}
+
+.spelling-error {
+  margin-top: var(--space-2);
+  font-size: 13px;
+  color: var(--color-danger-ink, #b42318);
+}
+
+.spelling-actions {
+  margin-top: var(--space-5);
+  flex-wrap: wrap;
 }
 
 .provider-state {
