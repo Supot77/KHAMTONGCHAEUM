@@ -41,6 +41,9 @@ export default function Page() {
           </span>
         </a>
         <nav aria-label="เมนูหลัก">
+          <a className="nav-button" href="/checker">
+            ตรวจคำซ้ำ
+          </a>
           <a className="nav-button" href="/dictionary">
             คลังคำ
           </a>

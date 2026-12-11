@@ -189,9 +189,14 @@ export function DictionaryPage() {
             คำต้องเชื่อม<small>คลังคำศัพท์ของผู้เล่น</small>
           </span>
         </a>
-        <a className="dictionary-back" href="/">
-          <ArrowLeft size={16} aria-hidden="true" /> กลับไปเกม
-        </a>
+        <nav aria-label="เมนูหลัก">
+          <a className="nav-button" href="/checker">
+            ตรวจคำซ้ำ
+          </a>
+          <a className="dictionary-back" href="/">
+            <ArrowLeft size={16} aria-hidden="true" /> กลับไปเกม
+          </a>
+        </nav>
       </header>
 
       <main id="main-content" className="dictionary-main">

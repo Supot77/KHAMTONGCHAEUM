@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   MonitorSmartphone,
@@ -12,7 +13,9 @@ import {
   Infinity as InfinityIcon,
   Shuffle,
   ListOrdered,
+  ClipboardCheck,
 } from 'lucide-react';
+import { CHECKER_INIT_KEY } from './checker-board';
 
 type Props = {
   busy: boolean;
@@ -25,7 +28,8 @@ type Props = {
 };
 
 export function Home({ busy, configured, connect, onSetup }: Props) {
-  const [mode, setMode] = useState<'shared' | 'online'>('shared');
+  const router = useRouter();
+  const [mode, setMode] = useState<'shared' | 'online' | 'checker'>('shared');
   const [join, setJoin] = useState(false);
   const [names, setNames] = useState(['', '']);
   const [name, setName] = useState('');
@@ -33,9 +37,43 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
   const [seconds, setSeconds] = useState(30);
   const [setsPerRound, setSetsPerRound] = useState<3 | 5>(5);
   const [randomStarter, setRandomStarter] = useState(true);
+  const [checkerStart, setCheckerStart] = useState<'blank' | 'random' | 'custom'>('blank');
+  const [checkerSeed, setCheckerSeed] = useState('');
+  const [checkerManual, setCheckerManual] = useState(false);
+  const [savedCheckerCount, setSavedCheckerCount] = useState(0);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('khamtongchaeum-checker-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { items?: unknown[] };
+        if (Array.isArray(parsed.items)) {
+          setSavedCheckerCount(parsed.items.length);
+        }
+      }
+    } catch {
+      /* ignore blocked storage */
+    }
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (mode === 'checker') {
+      try {
+        sessionStorage.setItem(
+          CHECKER_INIT_KEY,
+          JSON.stringify({
+            startType: checkerStart,
+            seedText: checkerStart === 'custom' ? checkerSeed : undefined,
+            manualMode: checkerManual,
+          })
+        );
+      } catch {
+        /* ignore blocked storage */
+      }
+      router.push('/checker');
+      return;
+    }
     await connect(mode === 'online' && join ? 'join' : 'create', {
       mode,
       names,
@@ -102,7 +140,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
         <h2 id="setup-heading">วันนี้เล่นแบบไหนดี?</h2>
         <p className="muted">เลือกโหมด แล้วชวนเพื่อนมาเชื่อมคำ</p>
 
-        <div className="mode-options">
+        <div className="mode-options mode-options-three">
           <button
             type="button"
             className={`mode-option ${mode === 'shared' ? 'selected' : ''}`}
@@ -123,6 +161,17 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
             <Users size={22} aria-hidden="true" />
             <strong>ห้องออนไลน์</strong>
             <span>คนละเครื่อง ก็เล่นได้</span>
+            <i className="radio-dot" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`mode-option ${mode === 'checker' ? 'selected' : ''}`}
+            aria-pressed={mode === 'checker'}
+            onClick={() => setMode('checker')}
+          >
+            <ClipboardCheck size={22} aria-hidden="true" />
+            <strong>ตรวจคำซ้ำ</strong>
+            <span>โหมดกรรมการเล่นหน้าชั้น</span>
             <i className="radio-dot" aria-hidden="true" />
           </button>
         </div>
@@ -149,7 +198,85 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
         )}
 
         <form onSubmit={submit} className="setup-form">
-          {mode === 'shared' ? (
+          {mode === 'checker' ? (
+            <>
+              <div className="checker-home-summary">
+                <strong>โหมดกรรมการสำหรับเล่นออฟไลน์ / หน้าชั้นเรียน</strong>
+                <p className="field-caption">
+                  ไม่ต้องสร้างห้องหรือใส่ชื่อผู้เล่น พิมพ์คำที่ผู้เล่นพูดทีละคำเพื่อตรวจคำเต็มซ้ำ พยางค์ซ้ำ และชนิดคำนามด้วยฐานคำและ AI พร้อมแสดงลำดับคำทั้งหมด
+                </p>
+              </div>
+
+              <fieldset className="time-field">
+                <legend>การเริ่มคำแรก</legend>
+                <div className="time-options starter-options">
+                  <button
+                    type="button"
+                    className={checkerStart === 'blank' ? 'active' : ''}
+                    aria-pressed={checkerStart === 'blank'}
+                    onClick={() => setCheckerStart('blank')}
+                  >
+                    เริ่มจากว่าง
+                  </button>
+                  <button
+                    type="button"
+                    className={checkerStart === 'random' ? 'active' : ''}
+                    aria-pressed={checkerStart === 'random'}
+                    onClick={() => setCheckerStart('random')}
+                  >
+                    <Shuffle size={15} aria-hidden="true" /> สุ่มจากฐานคำ
+                  </button>
+                  <button
+                    type="button"
+                    className={checkerStart === 'custom' ? 'active' : ''}
+                    aria-pressed={checkerStart === 'custom'}
+                    onClick={() => setCheckerStart('custom')}
+                  >
+                    พิมพ์คำเอง
+                  </button>
+                </div>
+              </fieldset>
+
+              {checkerStart === 'custom' && (
+                <div>
+                  <label className="field-label" htmlFor="checker-home-seed">
+                    คำตั้งต้นของรอบ
+                  </label>
+                  <input
+                    id="checker-home-seed"
+                    placeholder="เช่น ทะเล"
+                    required
+                    maxLength={200}
+                    autoComplete="off"
+                    value={checkerSeed}
+                    onChange={(e) => setCheckerSeed(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <label className="manual-option">
+                <input
+                  type="checkbox"
+                  checked={checkerManual}
+                  onChange={(e) => setCheckerManual(e.target.checked)}
+                />
+                <span>
+                  ตรวจเอง (ไม่ใช้ AI)
+                  <small>ตรวจคำเต็มซ้ำทันที และแบ่งพยางค์เองเมื่อต้องการ</small>
+                </span>
+              </label>
+
+              {savedCheckerCount > 0 && (
+                <button
+                  type="button"
+                  className="button subtle wide"
+                  onClick={() => router.push('/checker')}
+                >
+                  เปิดต่อจากรอบเดิม ({savedCheckerCount} คำ)
+                </button>
+              )}
+            </>
+          ) : mode === 'shared' ? (
             <fieldset>
               <legend>
                 ใครอยู่ในวงบ้าง?{' '}
@@ -238,7 +365,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
             </>
           )}
 
-          {!(mode === 'online' && join) && (
+          {mode !== 'checker' && !(mode === 'online' && join) && (
             <>
               <fieldset className="time-field">
                 <legend>
@@ -313,13 +440,17 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
           )}
 
           <button className="button primary wide" disabled={busy} type="submit">
-            {busy
-              ? 'กำลังเปิดวง…'
-              : mode === 'shared'
-                ? 'ตั้งวงเลย'
-                : join
-                  ? 'เข้าห้องเพื่อน'
-                  : 'สร้างห้องของเรา'}
+            {mode === 'checker'
+              ? savedCheckerCount > 0
+                ? 'เริ่มรอบใหม่ในโหมดตรวจคำซ้ำ'
+                : 'เปิดโหมดตรวจคำซ้ำ'
+              : busy
+                ? 'กำลังเปิดวง…'
+                : mode === 'shared'
+                  ? 'ตั้งวงเลย'
+                  : join
+                    ? 'เข้าห้องเพื่อน'
+                    : 'สร้างห้องของเรา'}
             <ArrowRight size={18} aria-hidden="true" />
           </button>
         </form>
