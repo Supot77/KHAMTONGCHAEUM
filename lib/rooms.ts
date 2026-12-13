@@ -10,6 +10,8 @@ import { activeIds } from './competition.ts';
 import type { Game } from './game.ts';
 import { AiError } from './gemini.ts';
 import type { LanguageProvider } from './gemini.ts';
+import { analyzeLocally } from './local-analyzer.ts';
+import { BKTree, checkSpellingLocally } from './spell-checker.ts';
 
 export interface RoomStore extends DictionaryStore {
   read(code:string):Promise<{game:Game;revision:number}|null>;
@@ -19,6 +21,7 @@ export interface RoomStore extends DictionaryStore {
   touch(code:string,now:number):Promise<boolean>;
   pruneExpired(now:number):Promise<number>;
   analyses(model:string,words:string[]):Promise<Record<string,WordAnalysis>>;
+  nounWords?():Promise<string[]>;
   randomNoun():Promise<{text:string;analysis:WordAnalysis}|null>;
   saveAnalyses(model:string,entries:Record<string,WordAnalysis>,source?:'model'|'players',metadata?:Record<string,string>):Promise<void>;
   claimAnalyses(words:string[],leaseId:string,until:number,now:number):Promise<string[]>;
@@ -34,7 +37,17 @@ export async function tokenHash(token:unknown):Promise<string> {
 }
 export class RoomService {
   readonly store:RoomStore;readonly provider:LanguageProvider;readonly clock:()=>number;
+  private vocabCache:{at:number;tree:BKTree}|null=null;
   constructor(store:RoomStore,provider:LanguageProvider,clock=()=>Date.now()){this.store=store;this.provider=provider;this.clock=clock;}
+  private async spellCheck(word:string):Promise<WordAnalysis|null>{
+    if(!this.store.nounWords)return null;
+    const now=this.clock();
+    if(!this.vocabCache||now-this.vocabCache.at>60000){
+      const words=await this.store.nounWords();
+      this.vocabCache={at:now,tree:new BKTree(words)};
+    }
+    return checkSpellingLocally(word,this.vocabCache.tree);
+  }
   async mutate<T>(code:string,fn:(game:Game)=>T):Promise<{value:T;game:Game;revision:number}> {
     for(let attempt=0;attempt<10;attempt++){
       const row=await this.store.read(code);if(!row)throw new RoomUnavailableError();
@@ -287,7 +300,17 @@ export class RoomService {
     if(claimed.game.processed.includes(id))return publicGame(claimed.game,claimed.revision,claimed.value,this.clock());
     const reservationUntil=claimed.game.submission!.until;
     try{
-      const cached=claimed.game.manual?undefined:(await this.store.analyses(this.provider.model,[text]))[text];
+      let cached=claimed.game.manual?undefined:(await this.store.analyses(this.provider.model,[text]))[text];
+      if(!cached&&!claimed.game.manual){
+        const local=await analyzeLocally(text,ws=>this.store.analyses(this.provider.model,ws));
+        if(local){
+          await this.store.saveAnalyses('local-rules-v1',{[text]:local},'model',{source:'local-rules'});
+          cached=local;
+        }else{
+          const typo=await this.spellCheck(text);
+          if(typo)cached=typo;
+        }
+      }
       if(!await this.store.touch(code,this.clock()))throw new RoomUnavailableError();
       const saved=await this.mutate(code,game=>{
         const player=game.players.find(p=>p.tokenHash===hash);if(!player)throw new Error('คุณไม่ได้อยู่ในห้องนี้');
@@ -404,6 +427,24 @@ export class RoomService {
         try{
           // Re-read after claiming: another room may have completed between lookup and claim.
           Object.assign(entries,await this.store.analyses(this.provider.model,owned));
+          const afterDb=owned.filter(w=>!Object.hasOwn(entries,w));
+          const localHits:Record<string,WordAnalysis>={};
+          const spellingHits:Record<string,WordAnalysis>={};
+          for(const w of afterDb){
+            const local=await analyzeLocally(w,ws=>this.store.analyses(this.provider.model,ws));
+            if(local)localHits[w]=local;
+            else{
+              const typo=await this.spellCheck(w);
+              if(typo)spellingHits[w]=typo;
+            }
+          }
+          if(Object.keys(localHits).length){
+            await this.store.saveAnalyses('local-rules-v1',localHits,'model',{source:'local-rules'});
+            Object.assign(entries,localHits);
+          }
+          if(Object.keys(spellingHits).length){
+            Object.assign(entries,spellingHits);
+          }
           const freshWords=owned.filter(w=>!Object.hasOwn(entries,w));
           if(freshWords.length){
             await this.mutate(code,game=>{if(game.roundId===claimed.roundId&&game.lease?.id===claimed.id)for(const w of analysisCandidates(game))if(freshWords.includes(w.text))w.languageStatus='analyzing';});

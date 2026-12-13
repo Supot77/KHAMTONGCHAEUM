@@ -10,6 +10,11 @@ const CACHE_VERSION='written-thai-v1';
 export function createSqlStore(execute:SqlExecute,clock=()=>Date.now(),transaction?:SqlTransaction,dialect:'sqlite'|'postgres'='sqlite'):RoomStore {
   return {
     ...createDictionaryStore(execute,clock,transaction,dialect),
+    async nounWords(){
+      const category=dialect==='postgres'?"(analysis::jsonb ->> 'category')":"json_extract(analysis,'$.category')";
+      const rows=await execute(`SELECT word FROM word_dictionary WHERE ${category} = 'noun'`,[]);
+      return rows.map(r=>String(r.word));
+    },
     async randomNoun(){
       const category=dialect==='postgres'?"(analysis::jsonb ->> 'category')":"json_extract(analysis,'$.category')";
       const [row]=await execute(`SELECT word,analysis FROM word_dictionary WHERE ${category} = 'noun' ORDER BY RANDOM() LIMIT 1`,[]);
