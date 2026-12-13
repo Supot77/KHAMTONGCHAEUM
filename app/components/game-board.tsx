@@ -23,6 +23,8 @@ import {
   Timer,
   Infinity as InfinityIcon,
   PauseCircle,
+  Crown,
+  Medal,
 } from 'lucide-react';
 import { ChallengePanel } from './challenge-panel';
 import { SpellingPromptDialog } from './spelling-prompt-dialog';
@@ -1340,14 +1342,108 @@ export function GameBoard({
                 ? `ครบ ${totalSets} เซ็ต สรุปผลรอบที่ ${game.competition.round}`
                 : `ตารางคะแนนรอบที่ ${game.competition.round} (จบเซ็ต ${game.competition.set}/${totalSets})`}
             </h2>
-            {roundComplete && (
-              <p className="round-winner-line">
-                <strong>
-                  {roundWinners.length > 1 ? 'ผู้ชนะร่วมรอบนี้' : 'ผู้ชนะรอบนี้'}:{' '}
-                  {roundWinners.map((p) => p.name).join(', ')}
-                </strong>
-              </p>
-            )}
+            {roundComplete && (() => {
+              const sorted = [...game.players].sort(
+                (a, b) => b.roundScore - a.roundScore || b.score - a.score
+              );
+              const ranked = sorted.map((player, idx) => {
+                let rank = 1;
+                if (idx > 0) {
+                  const prev = sorted[idx - 1];
+                  const tied =
+                    prev.roundScore === player.roundScore &&
+                    prev.score === player.score;
+                  if (tied) {
+                    const firstTie = sorted.findIndex(
+                      (x) =>
+                        x.roundScore === player.roundScore &&
+                        x.score === player.score
+                    );
+                    rank = firstTie + 1;
+                  } else {
+                    rank = idx + 1;
+                  }
+                }
+                const colorIdx = game.players.findIndex((p) => p.id === player.id);
+                return { player, rank, visualSlot: idx + 1, colorIdx };
+              });
+              const topThree = ranked.slice(0, 3);
+              const podiumOrder =
+                topThree.length >= 3
+                  ? [topThree[1], topThree[0], topThree[2]]
+                  : topThree.length === 2
+                    ? [topThree[1], topThree[0]]
+                    : topThree;
+              const history = game.competition?.history ?? [];
+
+              return (
+                <div className="podium-section" aria-label="แท่นประกาศรางวัลประจำรอบ">
+                  <p className="round-winner-line">
+                    <Crown size={17} aria-hidden="true" />
+                    <strong>
+                      {roundWinners.length > 1 ? 'ผู้ชนะร่วมรอบนี้' : 'แชมป์รอบที่ ' + game.competition!.round}
+                      :{' '}
+                      {roundWinners.map((p) => p.name).join(', ')}
+                    </strong>
+                  </p>
+                  <div
+                    className={`podium-grid ${podiumOrder.length === 2 ? 'is-two' : ''}`}
+                  >
+                    {podiumOrder.map((entry) => (
+                      <div
+                        key={entry.player.id}
+                        className={`podium-slot place-${entry.visualSlot} rank-${entry.rank}`}
+                      >
+                        <div className="podium-player">
+                          <span className="podium-medal" aria-hidden="true">
+                            {entry.rank === 1 ? (
+                              <Trophy size={20} />
+                            ) : (
+                              <Medal size={18} />
+                            )}
+                          </span>
+                          <span
+                            className={`avatar color-${entry.colorIdx % 4}`}
+                            aria-hidden="true"
+                          >
+                            {entry.player.name.slice(0, 1)}
+                          </span>
+                          <strong className="podium-name" title={entry.player.name}>
+                            {entry.player.name}
+                          </strong>
+                          <span className="podium-points">
+                            {entry.player.roundScore} แต้ม
+                          </span>
+                        </div>
+                        <div className="podium-stand">
+                          <strong>อันดับ {entry.rank}</strong>
+                          <small>รวม {entry.player.score}</small>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {history.length > 0 && (
+                    <div className="past-champions" aria-label="ผู้ชนะรอบที่ผ่านมา">
+                      {history.map((item) => {
+                        const maxPts = Math.max(
+                          ...game.players.map((p) => item.points[p.id] ?? 0)
+                        );
+                        const winners = game.players
+                          .filter((p) => (item.points[p.id] ?? 0) === maxPts)
+                          .map((p) => p.name)
+                          .join(', ');
+                        return (
+                          <span key={item.round} className="past-champion-pill">
+                            <Trophy size={13} aria-hidden="true" /> รอบ {item.round}:{' '}
+                            {winners} ({maxPts})
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             <div className="score-table-wrap">
               <table className="score-table">
                 <thead>

@@ -2686,9 +2686,168 @@ input[type='checkbox'] {
 }
 
 .round-winner-line {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 15px;
   color: var(--color-violet-dark);
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+/* Round Complete Awards Podium */
+.podium-section {
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-soft-border);
+}
+
+.podium-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+}
+
+.podium-grid.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.podium-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.podium-player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.podium-medal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+}
+
+.podium-slot.rank-1 .podium-medal {
+  color: var(--color-violet);
+}
+
+.podium-slot.rank-2 .podium-medal {
+  color: var(--color-mint-ink);
+}
+
+.podium-slot.rank-3 .podium-medal {
+  color: var(--color-warn-ink);
+}
+
+.podium-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-ink);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.podium-points {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.podium-stand {
+  width: 100%;
+  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-xs) var(--radius-xs);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  padding: var(--space-3) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  min-height: 64px;
+}
+
+.podium-stand strong {
+  font-size: 13px;
+  color: var(--color-ink);
+}
+
+.podium-stand small {
+  font-size: 11px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.podium-slot.place-1 .podium-stand {
+  min-height: 98px;
+  background: var(--color-soft);
+  border-color: var(--color-violet);
+  box-shadow: 0 4px 0 var(--color-card-lip);
+}
+
+.podium-slot.place-1 .podium-stand strong {
+  color: var(--color-violet-dark);
+  font-size: 14px;
+}
+
+.podium-slot.place-2 .podium-stand {
+  min-height: 76px;
+  background: var(--color-mint-subtle);
+  border-color: var(--color-mint-border);
+}
+
+.podium-slot.place-2 .podium-stand strong {
+  color: var(--color-mint-ink);
+}
+
+.podium-slot.place-3 .podium-stand {
+  min-height: 58px;
+  background: var(--color-warn-bg);
+  border-color: var(--color-warn-border);
+}
+
+.podium-slot.place-3 .podium-stand strong {
+  color: var(--color-warn-ink);
+}
+
+.past-champions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--color-line-strong);
+}
+
+.past-champion-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  font-size: 12px;
+  color: var(--color-ink-secondary);
 }
 
 .score-table-wrap {
