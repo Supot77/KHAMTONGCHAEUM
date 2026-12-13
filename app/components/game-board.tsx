@@ -40,6 +40,7 @@ type Props = {
   send: (action: string, payload?: Record<string, unknown>) => Promise<boolean>;
   onSetup: () => void;
   onLeave: () => void;
+  onCloseRoom: () => void;
 };
 
 export function GameBoard({
@@ -49,6 +50,7 @@ export function GameBoard({
   send,
   onSetup,
   onLeave,
+  onCloseRoom,
 }: Props) {
   const [text, setText] = useState('');
   const [manual, setManual] = useState(false);
@@ -220,15 +222,8 @@ export function GameBoard({
               ? 'กำลังสุ่มคำจากฐาน…'
               : share
                 ? 'ห้องออนไลน์พร้อมแล้ว'
-                : 'วงพร้อม คนพร้อม?'}
+                : 'วงพร้อมแล้ว'}
           </h1>
-          <p className="muted">
-            {game.status === 'starting'
-              ? 'คำแรกกำลังมา นาฬิกาจะเริ่มเมื่อเปิดคำแล้ว'
-              : share
-                ? 'ส่งรหัสนี้ให้เพื่อน แล้วมาเริ่มคำแรกด้วยกัน'
-                : 'เช็กรายชื่อและคนเริ่มคำแรก แล้วผลัดกันพิมพ์ได้เลย'}
-          </p>
 
           {share && (
             <button
@@ -399,16 +394,14 @@ export function GameBoard({
             <>
               {!configured && (
                 <div className="provider-notice">
-                  <strong>คำแรกสุ่มจากฐานคำนาม</strong>
-                  <p>
-                    คำที่มีข้อมูลแล้วตรวจได้เลย ส่วนคำใหม่ต้องตั้งคีย์ Gemini หรือให้ผู้เล่นรับรอง
-                  </p>
+                  <strong>ยังไม่ได้ตั้งคีย์ Gemini</strong>
+                  <p>ตรวจคำที่มีในฐานได้ ส่วนคำใหม่ให้ผู้เล่นรับรองเอง</p>
                   <button
                     type="button"
                     className="text-button"
                     onClick={onSetup}
                   >
-                    ดูวิธีตั้งค่า <ArrowUpRight size={14} aria-hidden="true" />
+                    ตั้งค่า <ArrowUpRight size={14} aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -418,12 +411,7 @@ export function GameBoard({
                   checked={manual}
                   onChange={(e) => setManual(e.target.checked)}
                 />
-                <span>
-                  ช่วงนี้ให้ผู้เล่นตรวจคำเอง
-                  <small>
-                    ผู้เล่นตั้งคำแรกและตรวจชนิดคำเองทั้งหมด
-                  </small>
-                </span>
+                <span>ช่วงนี้ให้ผู้เล่นตรวจคำเอง</span>
               </label>
               {manual && (
                 <label className="field-label">
@@ -482,14 +470,26 @@ export function GameBoard({
             </div>
           )}
 
-          <button
-            type="button"
-            className="text-button leave-button"
-            disabled={busy}
-            onClick={onLeave}
-          >
-            ออกจากห้อง
-          </button>
+          <div className="lobby-exit-actions">
+            <button
+              type="button"
+              className="text-button leave-button"
+              disabled={busy}
+              onClick={onLeave}
+            >
+              ออกจากห้อง
+            </button>
+            {game.isHost && (
+              <button
+                type="button"
+                className="text-button danger-text leave-button"
+                disabled={busy}
+                onClick={onCloseRoom}
+              >
+                ปิดห้อง
+              </button>
+            )}
+          </div>
         </section>
 
         <aside className="lobby-note">
@@ -559,21 +559,6 @@ export function GameBoard({
           ))}
         </div>
 
-        <ul className="score-rules" aria-label="กติกาการนับแต้ม">
-          <li>
-            <span>3 คนสุดท้าย</span>
-            <strong>+1 แต้ม</strong>
-          </li>
-          <li>
-            <span>ผู้ชนะเซ็ต</span>
-            <strong>+2 เพิ่ม</strong>
-          </li>
-          <li>
-            <span>ชนะชาเลนจ์</span>
-            <strong>+2 แต้ม</strong>
-          </li>
-        </ul>
-
         <div className="room-mini">
           <span>{share ? 'ห้องออนไลน์' : 'เครื่องเดียวกัน'}</span>
           <button
@@ -620,6 +605,16 @@ export function GameBoard({
           >
             ออกจากห้อง
           </button>
+          {game.isHost && (
+            <button
+              type="button"
+              className="text-button danger-text"
+              disabled={busy}
+              onClick={onCloseRoom}
+            >
+              ปิดห้อง
+            </button>
+          )}
         </div>
       </aside>
 
@@ -1229,10 +1224,8 @@ export function GameBoard({
         {game.status === 'playing' && !debating && isHostPaused && (
           <div className="paused-review-banner" role="status">
             <div>
-              <strong>คุณกำลังพักตรวจคำส่วนตัว</strong>
-              <p>
-                เพื่อนในวงยังเล่นต่อตามปกติ ตรวจทานและยืนยันคำด้านล่างแล้วกดกลับเข้าเกมได้ตลอดเวลา
-              </p>
+              <strong>คุณกำลังพักตรวจคำ</strong>
+              <p>เพื่อนยังเล่นต่อตามปกติ กดกลับเข้าเกมเมื่อพร้อม</p>
             </div>
             <button
               type="button"
@@ -1264,9 +1257,7 @@ export function GameBoard({
                     : `ถึงตาของ ${current?.name} แล้ว`
                   : `รอ ${current?.name} เชื่อมคำ`}
               </strong>
-              <span className={isTurn ? 'your-turn-pill' : undefined}>
-                {isTurn ? 'พิมพ์คำเลย' : 'ตาถัดไปอาจเป็นคุณ'}
-              </span>
+              {isTurn && <span className="your-turn-pill">พิมพ์เลย</span>}
             </div>
 
             <form onSubmit={submit} className="word-form">
@@ -1301,13 +1292,7 @@ export function GameBoard({
             </form>
 
             <div className="input-footnote">
-              <span>
-                {sending
-                  ? 'พักเวลาไว้ รอเซิร์ฟเวอร์รับคำ'
-                  : game.manual
-                    ? 'เจ้าของห้องกดรับรองคำล่าสุดได้'
-                    : 'กดส่งแล้วพักเวลา เมื่อรับคำสำเร็จคนถัดไปเล่นต่อ'}
-              </span>
+              <span>{sending ? 'พักเวลาไว้ รอรับคำ…' : ''}</span>
               <button
                 type="button"
                 className="text-button muted"
@@ -1326,7 +1311,7 @@ export function GameBoard({
           last?.playerId &&
           (!last.phaseId || last.phaseId === game.roundId) && (
             <div className="word-detail">
-              <span>เจ้าของห้องทบทวนคำล่าสุดได้</span>
+              <span>ทบทวนคำล่าสุด</span>
               <div className="word-actions">
                 <button
                   type="button"
@@ -1347,10 +1332,6 @@ export function GameBoard({
               </div>
             </div>
           )}
-
-        <p className="memory-note">
-          จำคำที่เล่นไปด้วยตัวเอง วงนี้แสดงเฉพาะคำล่าสุด
-        </p>
 
         {game.status === 'ended' && game.competition?.setComplete && (
           <section className="set-summary" aria-labelledby="set-summary-heading">
@@ -1456,11 +1437,6 @@ export function GameBoard({
               <Link2 size={24} />
             </div>
             <strong>สายคำยังไปได้สวย</strong>
-            <p>
-              ถ้าพบคำซ้ำย้อนหลัง
-              <br />
-              คำที่ใช้ใหม่ได้จะแสดงตรงนี้
-            </p>
           </div>
         ) : (
           <div className="reset-history">
@@ -1544,14 +1520,6 @@ export function GameBoard({
           </div>
         )}
 
-        <div className="human-note">
-          <Users size={18} aria-hidden="true" />
-          <p>
-            ความเชื่อมโยงของคำ
-            <br />
-            <strong>คนในวงเป็นคนตัดสิน</strong>
-          </p>
-        </div>
       </aside>
     </main>
   );

@@ -132,9 +132,9 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
           อย่าให้พยางค์<span className="underline-coral">ซ้ำ</span>
         </h1>
         <p className="intro-description">
-          หนึ่งคำ เชื่อมไปได้อีกหลายเรื่อง{' '}
+          ชวนเพื่อนมาต่อคำนาม{' '}
           <br />
-          ชวนเพื่อนมาต่อคำนาม แล้วดูว่าใครจะไปได้ไกลกว่า
+          ความหมายเชื่อมกัน พยางค์ไม่ซ้ำ
         </p>
 
         <div
@@ -181,7 +181,6 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
               <span className="wizard-step-pill">ขั้นที่ 1 / 2</span>
             </div>
             <h2 id="setup-heading">เลือกโหมดที่ต้องการเล่น</h2>
-            <p className="muted">กดเลือก 1 แบบ เพื่อไปกรอกชื่อและตั้งค่าเฉพาะโหมด</p>
 
             <div className="wizard-mode-stack" role="group" aria-label="เลือกโหมดเล่น">
               <button
@@ -193,8 +192,8 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                   <Users size={22} />
                 </span>
                 <span className="wizard-mode-copy">
-                  <strong>ห้องออนไลน์ (คนละเครื่อง)</strong>
-                  <span>สร้างห้องรับรหัส 6 หลัก หรือกรอกรหัสเข้าห้องเพื่อน</span>
+                  <strong>ห้องออนไลน์</strong>
+                  <span>คนละเครื่อง ใช้รหัสเข้าห้อง</span>
                 </span>
                 <ChevronRight size={20} className="wizard-chevron" aria-hidden="true" />
               </button>
@@ -209,7 +208,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                 </span>
                 <span className="wizard-mode-copy">
                   <strong>เล่นเครื่องเดียวกัน</strong>
-                  <span>นั่งด้วยกัน ผลัดกันพิมพ์ 2–8 คนในมือถือเครื่องเดียว</span>
+                  <span>ผลัดกันพิมพ์ 2–8 คนในเครื่องเดียว</span>
                 </span>
                 <ChevronRight size={20} className="wizard-chevron" aria-hidden="true" />
               </button>
@@ -224,9 +223,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                 </span>
                 <span className="wizard-mode-copy">
                   <strong>โหมดกรรมการตรวจคำซ้ำ</strong>
-                  <span>
-                    เล่นปากเปล่า / หน้าชั้น พิมพ์ตรวจคำซ้ำทันทีไม่ต้องสร้างห้อง
-                  </span>
+                  <span>เล่นปากเปล่า ไม่ต้องสร้างห้อง</span>
                   {savedCheckerCount > 0 && (
                     <small className="wizard-saved-note">
                       มีรอบค้างอยู่ {savedCheckerCount} คำ
@@ -253,7 +250,6 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
             {mode === 'online' && (
               <>
                 <h2 id="setup-heading">ตั้งค่าห้องออนไลน์</h2>
-                <p className="muted">เลือกเข้าห้องเพื่อน หรือสร้างห้องใหม่เป็นเจ้าของห้อง</p>
                 <div className="tabs wizard-submode-tabs" role="tablist" aria-label="ตัวเลือกห้องออนไลน์">
                   <button
                     type="button"
@@ -278,17 +274,11 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
             )}
 
             {mode === 'shared' && (
-              <>
-                <h2 id="setup-heading">ใส่ชื่อและกติกาในวง</h2>
-                <p className="muted">ใส่ชื่อผู้เล่น 2–8 คน แล้วปรับเวลาและจำนวนเซ็ต</p>
-              </>
+              <h2 id="setup-heading">ใส่ชื่อและกติกาในวง</h2>
             )}
 
             {mode === 'checker' && (
-              <>
-                <h2 id="setup-heading">ตั้งค่าโหมดกรรมการตรวจคำซ้ำ</h2>
-                <p className="muted">ไม่ต้องใส่ชื่อผู้เล่น เลือกคำเริ่มและกดเปิดกระดานได้เลย</p>
-              </>
+              <h2 id="setup-heading">ตั้งค่าโหมดกรรมการตรวจคำซ้ำ</h2>
             )}
 
             <form onSubmit={submit} className="setup-form wizard-form">
@@ -358,10 +348,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                       checked={checkerManual}
                       onChange={(e) => setCheckerManual(e.target.checked)}
                     />
-                    <span>
-                      ตรวจเอง (ไม่ใช้ AI)
-                      <small>ตรวจคำเต็มซ้ำทันที และแบ่งพยางค์เองเมื่อต้องการ</small>
-                    </span>
+                    <span>ตรวจเอง (ไม่ใช้ AI)</span>
                   </label>
                 </>
               ) : mode === 'shared' ? (
@@ -421,7 +408,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                   </label>
                   <input
                     id="player-name"
-                    placeholder="เช่น นนท์ / พิมพ์ชื่อให้เพื่อนจำง่าย"
+                    placeholder="เช่น นนท์"
                     autoComplete="nickname"
                     required
                     maxLength={20}
@@ -431,7 +418,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                   {join && (
                     <>
                       <label className="field-label" htmlFor="room-code">
-                        รหัสห้อง 6 หลัก (ถามจากเพื่อนที่สร้างห้อง)
+                        รหัสห้อง 6 หลัก
                       </label>
                       <input
                         className="code-input"
@@ -474,9 +461,6 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                       ))}
                       <span>วินาที</span>
                     </div>
-                    <p className="field-caption">
-                      ปรับเวลาเพิ่มหรือลดในหน้าห้องรอได้ก่อนเริ่มเกม
-                    </p>
                   </fieldset>
 
                   <fieldset className="time-field">
@@ -494,9 +478,6 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                         </button>
                       ))}
                     </div>
-                    <p className="field-caption">
-                      แต่ละเซ็ตเริ่มคำใหม่ และรวมแต้มเมื่อครบเซ็ตที่เลือก
-                    </p>
                   </fieldset>
 
                   <fieldset className="time-field">
@@ -521,11 +502,6 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                         <ListOrdered size={16} aria-hidden="true" /> ตามลำดับ
                       </button>
                     </div>
-                    <p className="field-caption">
-                      {randomStarter
-                        ? 'สุ่มผู้เล่นเริ่มคำแรกใหม่ทุกเซ็ต และกดสุ่มดูล่วงหน้าในห้องรอได้'
-                        : 'เริ่มจากผู้เล่นคนแรกในรายชื่อตามลำดับ'}
-                    </p>
                   </fieldset>
                 </>
               )}

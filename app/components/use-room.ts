@@ -81,5 +81,14 @@ export function useRoom(autoCheck=true){
     }catch(e){if(e instanceof RoomUnavailableError){resetSession();return true;}setError(e instanceof Error?e.message:'ออกจากห้องไม่สำเร็จ กรุณาลองอีกครั้ง');return false;}
     finally{leaving.current=false;setBusy(false);}
   },[resetSession]);
-  return {session,game,provider,busy,error,connectionError,connect,send,leave,refresh,refreshProvider,setError};
+  const closeRoom=useCallback(async()=>{
+    const s=current.current;if(!s||leaving.current)return false;leaving.current=true;setBusy(true);setError('');
+    const command={...s,action:'close',commandId:crypto.randomUUID()};
+    try{
+      try{await request<{closed:true}>('/api/room',command);}catch(e){if(e instanceof TypeError||e instanceof DOMException)await request<{closed:true}>('/api/room',command);else throw e;}
+      if(current.current?.code===s.code)resetSession();return true;
+    }catch(e){if(e instanceof RoomUnavailableError){resetSession();return true;}setError(e instanceof Error?e.message:'ปิดห้องไม่สำเร็จ กรุณาลองอีกครั้ง');return false;}
+    finally{leaving.current=false;setBusy(false);}
+  },[resetSession]);
+  return {session,game,provider,busy,error,connectionError,connect,send,leave,closeRoom,refresh,refreshProvider,setError};
 }

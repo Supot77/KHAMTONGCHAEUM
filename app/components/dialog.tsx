@@ -18,14 +18,18 @@ export function Dialog({
 
   useEffect(() => {
     const dialog = ref.current;
+    if (!dialog) return;
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog?.showModal();
-    const handler = () => close.current();
-    dialog?.addEventListener('close', handler);
+    if (!dialog.open) dialog.showModal();
+    const handleCancel = (e: Event) => {
+      e.preventDefault();
+      close.current();
+    };
+    dialog.addEventListener('cancel', handleCancel);
     return () => {
-      dialog?.removeEventListener('close', handler);
-      dialog?.close();
+      dialog.removeEventListener('cancel', handleCancel);
+      if (dialog.open) dialog.close();
       if (previousFocus && document.contains(previousFocus)) {
         previousFocus.focus();
       }

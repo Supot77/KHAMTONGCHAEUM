@@ -16,7 +16,7 @@ import { Dialog } from './components/dialog';
 
 export default function Page() {
   const room = useRoom();
-  const [modal, setModal] = useState<'rules' | 'setup' | 'leave' | null>(null);
+  const [modal, setModal] = useState<'rules' | 'setup' | 'leave' | 'close' | null>(null);
   const playing = room.game?.status === 'playing';
 
   return (
@@ -109,6 +109,7 @@ export default function Page() {
           send={room.send}
           onSetup={() => setModal('setup')}
           onLeave={() => setModal('leave')}
+          onCloseRoom={() => setModal('close')}
         />
       ) : room.session ? (
         <main id="main-content" className="loading-room">
@@ -125,11 +126,7 @@ export default function Page() {
 
       <footer className="site-footer">
         <span>
-          <Link2 size={16} aria-hidden="true" /> คำดี ๆ เริ่มที่วงของเรา
-        </span>
-        <span>
-          รอบละ {room.game ? (room.game.setsPerRound ?? 5) : '3 หรือ 5'} เซ็ต
-          (เสียงเหมือน เขียนต่าง ใช้ได้)
+          <Link2 size={16} aria-hidden="true" /> คำต้องเชื่อม
         </span>
       </footer>
 
@@ -192,9 +189,21 @@ export default function Page() {
                 </p>
               </li>
               <li>
-                <strong>หนึ่งรอบเลือกได้ 3 หรือ 5 เซ็ต</strong>
+                <strong>หนึ่งรอบเลือกได้ 3 หรือ 5 เซ็ต (ปรับเวลาในห้องรอได้)</strong>
                 <p>
-                  คัดคนแพ้ออกจนเหลือผู้ชนะเซ็ตเพียงคนเดียว แล้วทุกคนกลับมาเล่นเซ็ตถัดไป แต่ละเซ็ตเริ่มคำใหม่และใช้คำจากเซ็ตก่อนซ้ำได้ รวมแต้มทุกเซ็ตเพื่อสรุปรอบใหญ่ สามคนสุดท้ายได้คนละ 1 แต้ม ผู้ชนะได้เพิ่ม 2 รวมเป็น 3 แต้ม คะแนนชาเลนจ์ได้เพิ่มแยกต่างหาก
+                  คัดคนแพ้ออกจนเหลือผู้ชนะเซ็ตเพียงคนเดียว แล้วทุกคนกลับมาเล่นเซ็ตถัดไป แต่ละเซ็ตเริ่มคำใหม่ (ปรับเวลาต่อตาและสุ่ม/เรียงคนเริ่มได้ในหน้าห้องรอ) รวมแต้มทุกเซ็ตเพื่อสรุปรอบใหญ่ สามคนสุดท้ายได้คนละ 1 แต้ม ผู้ชนะได้เพิ่ม 2 รวมเป็น 3 แต้ม คะแนนชาเลนจ์ได้เพิ่มแยกต่างหาก (+2 แต้ม)
+                </p>
+              </li>
+              <li>
+                <strong>โหมดพักตรวจคำ (เจ้าของห้อง)</strong>
+                <p>
+                  เจ้าของห้องกด “พักตรวจคำ” ระหว่างเล่นได้: ในห้องออนไลน์จะพักเฉพาะเจ้าของห้องและข้ามตาให้เพื่อนเล่นต่อ (ถ้าขณะพักมีเพื่อนเล่นต่อเหลือ 1 คน เซ็ตจะจบและเพื่อนคนนั้นชนะทันที) เมื่อตรวจคำเสร็จกด “กลับเข้าเกม” เพื่อร่วมต่อคำต่อได้หากเซ็ตยังไม่จบ ส่วนโหมดเครื่องเดียวกันจะหยุดเวลาทั้งวงชั่วคราวแล้วกดกลับไปเล่นต่อจากคำเดิมได้
+                </p>
+              </li>
+              <li>
+                <strong>การปิดห้องและโอนสิทธิ์เจ้าของห้อง</strong>
+                <p>
+                  เจ้าของห้องกด “ปิดห้อง” ได้ทุกเมื่อเพื่อยุติวงและลบห้องสำหรับทุกคนทันที หากเจ้าของห้องออนไลน์กดแค่ “ออกจากห้อง” ระบบจะโอนสิทธิ์ให้เพื่อนคนถัดไป ส่วนห้องที่ไม่มีผู้เล่นเหลือหรือไม่มีการใช้งานครบ 1 ชั่วโมงจะถูกปิดอัตโนมัติ
                 </p>
               </li>
             </ol>
@@ -282,7 +291,9 @@ export default function Page() {
           <p className="dialog-intro">
             {room.game?.mode === 'shared'
               ? 'วงที่เล่นบนเครื่องนี้จะถูกปิด และนำทุกชื่อออกจากห้อง'
-              : 'ชื่อของคุณจะถูกนำออกจากห้อง หากคุณเป็นเจ้าของห้อง ระบบจะโอนสิทธิ์ให้คนที่ยังอยู่ ห้องจะปิดเมื่อไม่มีใครเหลือ'}
+              : room.game?.isHost
+                ? 'คุณเป็นเจ้าของห้อง: หากกด “ออกจากห้อง” ระบบจะโอนสิทธิ์ให้เพื่อนคนถัดไป หรือเลือก “ปิดห้องถาวร” เพื่อยุติวงสำหรับทุกคนทันที'
+                : 'ชื่อของคุณจะถูกนำออกจากห้อง ห้องจะปิดเมื่อไม่มีใครเหลือ'}
           </p>
           {room.error && (
             <p role="alert" className="inline-error">
@@ -298,6 +309,18 @@ export default function Page() {
             >
               อยู่ในวงต่อ
             </button>
+            {room.game?.isHost && room.game.mode === 'online' && (
+              <button
+                type="button"
+                className="button subtle danger-text"
+                disabled={room.busy}
+                onClick={async () => {
+                  if (await room.closeRoom()) setModal(null);
+                }}
+              >
+                ปิดห้องถาวร
+              </button>
+            )}
             <button
               type="button"
               className="button primary"
@@ -307,6 +330,41 @@ export default function Page() {
               }}
             >
               {room.busy ? 'กำลังออกจากห้อง…' : 'ยืนยันออกจากห้อง'}
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {modal === 'close' && (
+        <Dialog title="ปิดห้องนี้ถาวร?" onClose={() => setModal(null)}>
+          <p className="dialog-intro">
+            {room.game?.mode === 'shared'
+              ? 'วงที่เล่นบนเครื่องนี้จะถูกปิดทันที และลบข้อมูลห้องนี้ออกจากระบบ'
+              : 'สมาชิกทุกคนในห้องจะออกจากวงทันที และห้องนี้จะถูกลบไม่สามารถกลับเข้าด้วยรหัสเดิมได้อีก'}
+          </p>
+          {room.error && (
+            <p role="alert" className="inline-error">
+              {room.error}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="button subtle"
+              disabled={room.busy}
+              onClick={() => setModal(null)}
+            >
+              ยังไม่ปิด
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={room.busy}
+              onClick={async () => {
+                if (await room.closeRoom()) setModal(null);
+              }}
+            >
+              {room.busy ? 'กำลังปิดห้อง…' : 'ยืนยันปิดห้อง'}
             </button>
           </div>
         </Dialog>

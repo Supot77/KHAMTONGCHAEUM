@@ -58,7 +58,7 @@ export class RoomService {
   }
   async command(command:Command) {
     const hash=await tokenHash(command.token);const now=this.clock();
-    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','confirmSpelling','explainSpelling','appeal','lobby','review','confirmReview','challenge','debate','readyVote','vote','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
+    if(!['create','join','leave','close','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','confirmSpelling','explainSpelling','appeal','lobby','review','confirmReview','challenge','debate','readyVote','vote','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
     if(command.action==='create') {
       const names=command.mode==='shared'&&Array.isArray(command.names)?command.names:[command.name];
       if(names.some(n=>typeof n!=='string'))throw new Error('กรุณาใส่ชื่อผู้เล่น');
@@ -73,6 +73,10 @@ export class RoomService {
     if(command.action==='leave'){
       if(typeof command.commandId!=='string'||command.commandId.length<8||command.commandId.length>80)throw new Error('ไม่พบรหัสคำสั่ง กรุณาลองอีกครั้ง');
       return this.leaveCommand(code,hash);
+    }
+    if(command.action==='close'){
+      if(typeof command.commandId!=='string'||command.commandId.length<8||command.commandId.length>80)throw new Error('ไม่พบรหัสคำสั่ง กรุณาลองอีกครั้ง');
+      return this.closeCommand(code,hash);
     }
     if(command.action==='read'||command.action==='heartbeat'){
       let row=await this.store.read(code);if(!row)throw new RoomUnavailableError();
@@ -231,6 +235,15 @@ export class RoomService {
       }
     }
     throw new Error('ห้องกำลังอัปเดต กรุณาลองออกจากห้องอีกครั้ง');
+  }
+  async closeCommand(code:string,hash:string):Promise<{closed:true}>{
+    for(let attempt=0;attempt<10;attempt++){
+      const row=await this.store.read(code);if(!row)return {closed:true};
+      const player=row.game.players.find(p=>p.tokenHash===hash);
+      if(!player||player.id!==row.game.hostId)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
+      if(await this.store.remove(code,row.revision))return {closed:true};
+    }
+    throw new Error('ห้องกำลังอัปเดต กรุณาลองปิดห้องอีกครั้ง');
   }
   async confirmSpellingCommand(code:string,hash:string,command:Command){
     const now=this.clock(),wordId=String(command.wordId??''),suggestedWord=validateWord(command.suggestedWord);

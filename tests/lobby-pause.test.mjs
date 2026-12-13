@@ -183,3 +183,14 @@ test('shared mode pauseReview stops the whole clock and resumeReview continues t
   assert.equal(r.deadline, 45000);
   f.db.close();
 });
+
+test('only host can close the room; closing removes the room for all players and is retry-safe', async () => {
+  const f = await fixture(3, 'online', 30);
+  await assert.rejects(() => f.cmd(1, 'close'), /เจ้าของห้อง/);
+  const closed = await f.cmd(0, 'close');
+  assert.deepEqual(closed, { closed: true });
+  await assert.rejects(() => f.cmd(1, 'read'), /ไม่พบห้องนี้แล้ว|เจ้าของห้อง/);
+  const retry = await f.cmd(0, 'close');
+  assert.deepEqual(retry, { closed: true });
+  f.db.close();
+});

@@ -241,11 +241,8 @@ export function ChallengePanel({ game, busy, send }: Props) {
                 </button>
               </div>
             ) : (
-              <p>เจ้าของคำและผู้ชาเลนจ์ไม่มีสิทธิ์โหวต รอเพื่อนที่เหลือเลือก</p>
+              <p>รอเพื่อนที่เหลือโหวตตัดสิน</p>
             )}
-            <small>
-              เมื่อโหวตครบทุกคน ระบบจะตัดสินผู้ชนะ (+2 แต้ม) แล้วกลับไปเล่นต่อตามกติกา
-            </small>
           </div>
         )}
 
@@ -256,7 +253,6 @@ export function ChallengePanel({ game, busy, send }: Props) {
               {name(challenge.result.winnerId)} ได้ 2 แต้ม
             </strong>
             <p>{challenge.result.reason}</p>
-            <small>ตัดสินโดยเสียงโหวตของผู้เล่น</small>
           </div>
         )}
 
@@ -284,7 +280,7 @@ export function ChallengePanel({ game, busy, send }: Props) {
           <Flag size={18} aria-hidden="true" />
           <span>
             <strong>สงสัยว่า “{last.text}” ไม่เชื่อมกัน?</strong>
-            <small>เข้าโหมดชาเลนจ์ (ไม่จำกัดเวลา · กดพร้อมโหวตแล้วโหวตตัดสิน)</small>
+            <small>กดเพื่อท้าความเชื่อมโยง</small>
           </span>
         </span>
         <span className="challenge-trigger-pill">ชาเลนจ์คำนี้</span>
@@ -321,9 +317,6 @@ export function ChallengePanel({ game, busy, send }: Props) {
             maxLength={1000}
           />
         </label>
-        <p>
-          โหมดชาเลนจ์ไม่จำกัดเวลา คุยกันแล้วกดพร้อมโหวต จากนั้นผู้เล่นที่เหลือโหวตตัดสิน (ผู้ชนะได้ 2 แต้ม)
-        </p>
         <button
           className="button subtle"
           type="submit"
