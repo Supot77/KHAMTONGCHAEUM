@@ -1,6 +1,6 @@
 import { finishRound } from './game.ts';
 import type { Game } from './game.ts';
-import { activeIds, award } from './competition.ts';
+import { playingIds, award } from './competition.ts';
 
 export type Challenge = {
   id: string;
@@ -54,7 +54,7 @@ export function openChallenge(
   if (game.challenge && !['resolved', 'cancelled'].includes(game.challenge.phase)) {
     throw new Error('มีชาเลนจ์ที่ยังไม่จบ');
   }
-  const active = activeIds(game);
+  const active = playingIds(game);
   const word = game.chain.at(-1);
   const previous = game.chain.at(-2);
   if (active.length < 3) {
@@ -188,7 +188,7 @@ export function readyToVote(game: Game, actorId: string, force = false) {
   if (!['owner', 'challenger'].includes(c.phase)) {
     throw new Error('เข้าสู่ช่วงโหวตแล้ว');
   }
-  const active = activeIds(game);
+  const active = playingIds(game);
   if (!active.includes(actorId)) {
     throw new Error('ผู้เล่นที่ตกรอบแล้วกดพร้อมโหวตไม่ได้');
   }

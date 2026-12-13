@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   Check,
   Copy,
-  Flag,
   Link2,
   LoaderCircle,
   MonitorSmartphone,
@@ -21,6 +20,9 @@ import {
   Shuffle,
   ListOrdered,
   Pencil,
+  Timer,
+  Infinity as InfinityIcon,
+  PauseCircle,
 } from 'lucide-react';
 import { ChallengePanel } from './challenge-panel';
 import { SpellingPromptDialog } from './spelling-prompt-dialog';
@@ -99,10 +101,25 @@ export function GameBoard({
   const debating = Boolean(
     game.challenge && !['resolved', 'cancelled'].includes(game.challenge.phase)
   );
+  const isHostPaused = Boolean(
+    game.mode === 'online' &&
+      game.isHost &&
+      game.pausedIds?.includes(game.youId)
+  );
+  const hostCanPause = Boolean(
+    game.isHost &&
+      game.status === 'playing' &&
+      !debating &&
+      !game.startCountdown &&
+      (game.mode === 'shared' ||
+        (!isHostPaused &&
+          game.players.some((p) => p.id === game.youId && p.active)))
+  );
   const canType =
     game.status === 'playing' &&
     !debating &&
     !sending &&
+    !isHostPaused &&
     isTurn &&
     (remaining === null || remaining > 0);
   const reset = game.events.at(-1);
@@ -277,7 +294,43 @@ export function GameBoard({
           </div>
 
           {game.status === 'lobby' && (
-            <div className="lobby-starter-box">
+            <>
+              <div className="lobby-starter-box">
+                <div className="lobby-starter-head">
+                  <strong>
+                    <Timer size={16} aria-hidden="true" /> เวลาต่อตา
+                  </strong>
+                  <span>
+                    {game.turnSeconds
+                      ? `${game.turnSeconds} วินาที/ตา`
+                      : 'ไม่จับเวลา'}
+                  </span>
+                </div>
+                {game.isHost && (
+                  <div
+                    className="time-options lobby-time-options"
+                    role="group"
+                    aria-label="ปรับเวลาต่อตาในห้องรอ"
+                  >
+                    {[15, 30, 45, 60, 0].map((secs) => (
+                      <button
+                        key={secs}
+                        type="button"
+                        className={game.turnSeconds === secs ? 'active' : ''}
+                        aria-pressed={game.turnSeconds === secs}
+                        aria-label={secs ? `${secs} วินาที` : 'ไม่จับเวลา'}
+                        disabled={busy}
+                        onClick={() => send('turnSeconds', { seconds: secs })}
+                      >
+                        {secs || <InfinityIcon size={16} aria-hidden="true" />}
+                      </button>
+                    ))}
+                    <span>วินาที</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="lobby-starter-box">
               <div className="lobby-starter-head">
                 <strong>
                   <Shuffle size={16} aria-hidden="true" /> ผู้เล่นเริ่มต้น
@@ -318,10 +371,11 @@ export function GameBoard({
                         <Shuffle size={16} aria-hidden="true" /> ใช้แบบสุ่ม
                       </>
                     )}
-                  </button>
-                </div>
-              )}
-            </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
           {game.aiError && (
@@ -475,7 +529,7 @@ export function GameBoard({
           {game.players.map((p, i) => (
             <div
               key={p.id}
-              className={`player-row ${game.status === 'playing' && p.id === current?.id ? 'current' : ''} ${!p.active ? 'eliminated' : ''}`}
+              className={`player-row ${game.status === 'playing' && p.id === current?.id ? 'current' : ''} ${p.paused ? 'paused' : !p.active ? 'eliminated' : ''}`}
             >
               <span className={`avatar color-${i % 4}`} aria-hidden="true">
                 {p.name.slice(0, 1)}
@@ -485,11 +539,13 @@ export function GameBoard({
                   {p.name} {p.id === game.youId && share && <small>(คุณ)</small>}
                 </strong>
                 <small>
-                  {game.status === 'playing' && p.id === current?.id
-                    ? 'กำลังเชื่อมคำ'
-                    : !p.active
-                      ? 'ตกรอบเซ็ตนี้'
-                      : `เซ็ตนี้ ${p.setScore} แต้ม`}
+                  {p.paused
+                    ? 'พักตรวจคำ'
+                    : game.status === 'playing' && p.id === current?.id
+                      ? 'กำลังเชื่อมคำ'
+                      : !p.active
+                        ? 'ตกรอบเซ็ตนี้'
+                        : `เซ็ตนี้ ${p.setScore} แต้ม`}
                 </small>
               </div>
               <span className="player-score">
@@ -536,41 +592,26 @@ export function GameBoard({
         </div>
 
         <div className="host-controls">
-          {game.isHost &&
-            game.status === 'playing' &&
-            (askEnd ? (
-              <div className="end-confirm">
-                <p>พักช่วงคำนี้เพื่อตรวจทานไหม?</p>
-                <div className="end-confirm-actions">
-                  <button
-                    type="button"
-                    className="button subtle small-button"
-                    onClick={() => setAskEnd(false)}
-                  >
-                    เล่นต่อ
-                  </button>
-                  <button
-                    type="button"
-                    className="button small-button"
-                    disabled={busy}
-                    onClick={() => {
-                      void send('end');
-                      setAskEnd(false);
-                    }}
-                  >
-                    พักตรวจคำ
-                  </button>
-                </div>
-              </div>
-            ) : (
+          {isHostPaused ? (
+            <button
+              type="button"
+              className="button primary small-button"
+              disabled={busy}
+              onClick={() => send('resumeReview')}
+            >
+              <Play size={15} aria-hidden="true" /> กลับเข้าเกม
+            </button>
+          ) : (
+            hostCanPause && (
               <button
                 type="button"
                 className="text-button"
-                onClick={() => setAskEnd(true)}
+                onClick={() => setAskEnd((prev) => !prev)}
               >
-                <Flag size={16} aria-hidden="true" /> พักตรวจคำ
+                <PauseCircle size={16} aria-hidden="true" /> พักตรวจคำ
               </button>
-            ))}
+            )
+          )}
           <button
             type="button"
             className="text-button muted"
@@ -587,15 +628,70 @@ export function GameBoard({
           <span className="live-chip">
             <span className="small-dot green" aria-hidden="true" />
             {game.status === 'ended'
-              ? 'จบช่วงคำแล้ว'
+              ? 'พักตรวจคำ / จบช่วง'
               : debating
                 ? 'โหมดชาเลนจ์ · ไม่จำกัดเวลา'
-                : 'วงกำลังเล่น'}
+                : isHostPaused
+                  ? 'คุณพักตรวจคำ · เพื่อนกำลังเล่น'
+                  : 'วงกำลังเล่น'}
           </span>
-          <span>
-            {game.manual ? 'ผู้เล่นตรวจคำเอง' : `รอตรวจ ${game.pending} คำ`}
-          </span>
+          <div className="board-topline-actions">
+            <span>
+              {game.manual ? 'ผู้เล่นตรวจคำเอง' : `รอตรวจ ${game.pending} คำ`}
+            </span>
+            {isHostPaused ? (
+              <button
+                type="button"
+                className="button primary small-button board-pause-quick"
+                disabled={busy}
+                onClick={() => send('resumeReview')}
+              >
+                กลับเข้าเกม
+              </button>
+            ) : (
+              hostCanPause && (
+                <button
+                  type="button"
+                  className="text-button board-pause-quick"
+                  disabled={busy}
+                  onClick={() => setAskEnd((prev) => !prev)}
+                >
+                  <PauseCircle size={15} aria-hidden="true" /> พักตรวจคำ
+                </button>
+              )
+            )}
+          </div>
         </div>
+
+        {hostCanPause && askEnd && (
+          <div className="end-confirm board-end-confirm" role="region" aria-label="ยืนยันพักตรวจคำ">
+            <p>
+              {game.mode === 'online'
+                ? 'พักตรวจคำส่วนตัว? เพื่อนในวงยังเล่นต่อตามปกติ (หากเหลือเพื่อนเล่นคนเดียว เซ็ตจะจบและเพื่อนชนะทันที)'
+                : 'หยุดเวลาทั้งวงชั่วคราวเพื่อตรวจคำ? กดกลับไปเล่นต่อจากคำเดิมได้'}
+            </p>
+            <div className="end-confirm-actions">
+              <button
+                type="button"
+                className="button subtle small-button"
+                onClick={() => setAskEnd(false)}
+              >
+                เล่นต่อ
+              </button>
+              <button
+                type="button"
+                className="button primary small-button"
+                disabled={busy}
+                onClick={() => {
+                  void send('pauseReview');
+                  setAskEnd(false);
+                }}
+              >
+                ยืนยันพักตรวจคำ
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="set-progress">
           <strong>
@@ -603,6 +699,31 @@ export function GameBoard({
             {totalSets}
           </strong>
           <span>เหลือ {game.players.filter((p) => p.active).length} คน</span>
+        </div>
+
+        <div className="mobile-turn-strip" aria-label="คิวผู้เล่น">
+          {game.players.map((p, i) => {
+            const isCurr = game.status === 'playing' && p.id === current?.id;
+            return (
+              <div
+                key={p.id}
+                className={`mobile-turn-chip ${isCurr ? 'current' : ''} ${p.paused ? 'paused' : !p.active ? 'eliminated' : ''}`}
+              >
+                <span className={`avatar color-${i % 4}`} aria-hidden="true">
+                  {p.name.slice(0, 1)}
+                </span>
+                <span className="mobile-turn-name">
+                  {p.name}
+                  {p.id === game.youId && share ? ' (คุณ)' : ''}
+                </span>
+                {isCurr && <span className="mobile-turn-badge">ถึงตา</span>}
+                {p.paused && <span className="mobile-turn-badge paused">พัก</span>}
+                {!p.active && !p.paused && (
+                  <span className="mobile-turn-badge out">ออก</span>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {showReset && (
@@ -779,17 +900,29 @@ export function GameBoard({
                     </button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    className="button subtle"
-                    disabled={busy}
-                    onClick={() => send('lobby')}
-                  >
-                    <RotateCcw size={16} aria-hidden="true" />
-                    {game.competition?.setComplete
-                      ? `เริ่มรอบใหม่ (${totalSets} เซ็ต)`
-                      : 'ให้คนที่เหลือเล่นต่อ'}
-                  </button>
+                  <>
+                    {!game.competition?.setComplete && !game.result && (
+                      <button
+                        type="button"
+                        className="button primary"
+                        disabled={busy}
+                        onClick={() => send('resumeReview')}
+                      >
+                        <Play size={16} aria-hidden="true" /> กลับไปเล่นต่อจากคำเดิม
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button subtle"
+                      disabled={busy}
+                      onClick={() => send('lobby')}
+                    >
+                      <RotateCcw size={16} aria-hidden="true" />
+                      {game.competition?.setComplete
+                        ? `เริ่มรอบใหม่ (${totalSets} เซ็ต)`
+                        : 'ไปหน้าห้องรอ'}
+                    </button>
+                  </>
                 )}
               </div>
             )}
@@ -1093,7 +1226,26 @@ export function GameBoard({
             </section>
           )}
 
-        {game.status === 'playing' && !debating && (
+        {game.status === 'playing' && !debating && isHostPaused && (
+          <div className="paused-review-banner" role="status">
+            <div>
+              <strong>คุณกำลังพักตรวจคำส่วนตัว</strong>
+              <p>
+                เพื่อนในวงยังเล่นต่อตามปกติ ตรวจทานและยืนยันคำด้านล่างแล้วกดกลับเข้าเกมได้ตลอดเวลา
+              </p>
+            </div>
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy}
+              onClick={() => send('resumeReview')}
+            >
+              <Play size={16} aria-hidden="true" /> กลับเข้าเกม
+            </button>
+          </div>
+        )}
+
+        {game.status === 'playing' && !debating && !isHostPaused && (
           <div
             key={isTurn ? `turn-${game.turnNumber}` : 'waiting'}
             className={`submit-area ${isTurn ? 'is-your-turn' : 'waiting-turn'}`}

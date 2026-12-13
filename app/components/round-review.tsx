@@ -317,10 +317,30 @@ export function RoundReview({
   busy: boolean;
   send: SendCommand;
 }) {
-  if (game.status !== 'ended' || game.continuation) return null;
+  const hostPaused = Boolean(
+    game.mode === 'online' &&
+      game.isHost &&
+      game.pausedIds?.includes(game.youId) &&
+      !game.competition?.setComplete
+  );
+  if ((game.status !== 'ended' || game.continuation) && !hostPaused) return null;
   return (
     <section className="round-review" aria-labelledby="review-heading">
-      <h2 id="review-heading">ช่วยกันตรวจคำของรอบนี้</h2>
+      <div className="round-review-head">
+        <h2 id="review-heading">
+          {hostPaused ? 'พักตรวจคำของรอบนี้ (เพื่อนยังเล่นต่ออยู่)' : 'ช่วยกันตรวจคำของรอบนี้'}
+        </h2>
+        {hostPaused && (
+          <button
+            type="button"
+            className="button primary small-button"
+            disabled={busy}
+            onClick={() => send('resumeReview')}
+          >
+            กลับเข้าเกม
+          </button>
+        )}
+      </div>
       <p>
         ส่งพยางค์ ประเภท และเหตุผลให้โมเดลตรวจ รออ่านคำตอบ แล้วเจ้าของห้องยืนยันจึงบันทึกฐานคำ มีผลกับครั้งต่อไป ผลการแข่งขันเดิมคงเดิม
       </p>

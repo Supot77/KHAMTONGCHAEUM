@@ -37,8 +37,12 @@ export function eliminate(game:Game,loserId:string){
   }
 }
 export function activeIds(game:Game){return game.competition?.activeIds??game.players.map(p=>p.id);}
+export function playingIds(game:Game){
+  const paused=game.pausedIds??[];
+  return activeIds(game).filter(id=>!paused.includes(id));
+}
 export function nextActiveIndex(game:Game,from:number){
-  const active=activeIds(game);
+  const active=playingIds(game);
   for(let i=1;i<=game.players.length;i++){const index=(from+i)%game.players.length;if(active.includes(game.players[index].id))return index;}
   return 0;
 }

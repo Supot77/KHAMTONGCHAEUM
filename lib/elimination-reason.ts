@@ -23,6 +23,8 @@ export function describeElimination(game: PublicGame): EliminationDescription | 
       return { title: 'สาเหตุ: กดยอมแพ้', detail: null };
     case 'leave':
       return { title: 'สาเหตุ: ออกจากห้องระหว่างเล่น', detail: null };
+    case 'pause':
+      return { title: 'สาเหตุ: เจ้าของห้องพักตรวจคำจนจบเซ็ต', detail: null };
     case 'human':
       return {
         title: event

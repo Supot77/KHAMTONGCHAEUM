@@ -1,5 +1,5 @@
 import {playerName} from './player-name.ts';
-import { prepareCompetition,eliminate,nextActiveIndex,activeIds } from './competition.ts';
+import { prepareCompetition,eliminate,nextActiveIndex,activeIds,playingIds } from './competition.ts';
 import type { Competition } from './competition.ts';
 import type { Challenge } from './challenge.ts';
 import { validateAnalysis, nounDecision, isSpellingPrompt } from './word-analysis.ts';
@@ -10,7 +10,7 @@ export type Verification={duplicateKind?:'word'|'syllable';status:'waiting_analy
 export type Word = { id: string; playNumber?:number; phaseId?:string; text: string; playerId: string | null; previousId: string | null; syllables: string[] | null; check: 'pending' | 'valid' | 'error' | 'review'; analysis?:WordAnalysis; languageStatus?:'queued'|'analyzing'|'ready'|'uncertain'|'error'; analysisSource?:'database'|'model'; verification?:Verification; manual?: boolean; spellingResolved?: boolean; spellingExplanation?: string; at: number };
 export type ResetEvent = { id: string; duplicateKind?:'word'|'syllable';turn?:number;previousTurn?:number;previousPlayerId?:string|null;previousPlayerName?:string;resumeId?:string; at: number; reason: 'duplicate' | 'human' | 'not_noun'; explanation?:string; suggestions?:string[]; word: string; wordId: string; previous: string; previousId: string; playerName: string; playerId: string; syllables: string[]; reusable: {text:string; playerName:string}[]; removed: Word[]; appealed?: boolean };
 export type Review = {id:string; wordId:string; playerId:string; analysis:WordAnalysis; model?:string; status?:'draft'|'checking'|'answered'|'error'|'confirming'|'approved'; requestId?:string; leaseUntil?:number; response?:{verdict:'agree'|'revise'|'uncertain';analysis:WordAnalysis;reason:string}; error?:string; approvedId?:string; approvedAnalysis?:WordAnalysis};
-export type RoundResult = {loserId:string;reason:'duplicate'|'not_noun'|'human'|'timeout'|'surrender'|'challenge'|'leave';at:number};
+export type RoundResult = {loserId:string;reason:'duplicate'|'not_noun'|'human'|'timeout'|'surrender'|'challenge'|'leave'|'pause';at:number};
 export const SUBMISSION_GRACE_MS=3000;
 export const SUBMISSION_LEASE_MS=35000;
 export const START_COUNTDOWN_MS=3000;
@@ -23,7 +23,7 @@ export type Game = {
   startCountdown?:{at:number;starterId:string}|null;
   continuation?:{at:number;starterId:string;anchorId:string;word:string;loserId:string}|null;
   releasedWords?:{text:string;playerName:string}[];
-  competition?:Competition; challenge?:Challenge|null; archiveWords?:Word[];
+  competition?:Competition; pausedIds?:string[]; challenge?:Challenge|null; archiveWords?:Word[];
   roundNumber?:number; result?:RoundResult|null; reviews?:Record<string,Review>;
   code: string; mode: Mode; status: 'lobby'|'starting'|'playing'|'ended'; hostId: string; players: Player[];
   chain: Word[]; events: ResetEvent[]; roundId: string; turnIndex: number; turnNumber: number; deadline: number|null; turnSeconds: number;
@@ -101,7 +101,7 @@ export function validateSyllables(word:string, value:unknown):string[] {
 export function duplicates(previous:string[], current:string[]) { return [...new Set(current.filter(s=>previous.includes(s)))]; }
 function randomUint32():number { return crypto.getRandomValues(new Uint32Array(1))[0]; }
 export function pickRandomStarter(game:Game,avoidId?:string|null,roll=()=>randomUint32()/4294967296):string {
-  const active=game.competition?.setComplete?game.players.map(p=>p.id):activeIds(game);
+  const active=game.competition?.setComplete?game.players.map(p=>p.id):playingIds(game);
   const eligible=game.players.filter(p=>active.includes(p.id));
   if(!eligible.length)return game.players[0]?.id??'';
   const pool=avoidId&&eligible.length>1?eligible.filter(p=>p.id!==avoidId):eligible;
@@ -117,7 +117,7 @@ export function createGame(code:string,mode:Mode,names:string[],hostHash:string,
   if(new Set(clean).size!==clean.length) throw new Error('ชื่อผู้เล่นต้องไม่ซ้ำกัน');
   if(![0,15,30,45,60].includes(seconds)) throw new Error('เวลาต้องเป็น 15, 30, 45, 60 วินาที หรือปิดเวลา');
   const players=clean.map((name,i)=>({id:crypto.randomUUID(),name,tokenHash:i===0?hostHash:''}));
-  return {setsPerRound,randomStarter,starterId:null,startCountdown:null,roundNumber:0,result:null,reviews:{},code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
+  return {setsPerRound,randomStarter,starterId:null,startCountdown:null,roundNumber:0,result:null,reviews:{},pausedIds:[],code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
 }
 function deadline(game:Game,now:number) { return game.turnSeconds ? now+game.turnSeconds*1000:null; }
 export function startRound(game:Game,seed:{text:string;syllables:string[]},now=Date.now(),roll?:()=>number,withCountdown=false) {
@@ -125,10 +125,10 @@ export function startRound(game:Game,seed:{text:string;syllables:string[]},now=D
   const previous=roundWords(game);const sameSet=Boolean(game.competition&&!game.competition.setComplete);
   prepareCompetition(game);
   if(sameSet)game.archiveWords=previous;
-  game.roundNumber=game.competition!.round;game.submission=null;game.result=null;game.challenge=null;game.continuation=null;game.startCountdown=null;game.releasedWords=[];
+  game.roundNumber=game.competition!.round;game.submission=null;game.result=null;game.challenge=null;game.continuation=null;game.startCountdown=null;game.releasedWords=[];game.pausedIds=[];
   game.roundId=crypto.randomUUID(); game.chain=[{id:crypto.randomUUID(),text,playNumber:0,playerId:null,previousId:null,syllables,check:'valid',at:now}];
   game.events=[];
-  const active=activeIds(game);
+  const active=playingIds(game);
   let starterIndex=nextActiveIndex(game,-1);
   let announcedRandom=false;
   if(game.randomStarter){
@@ -176,6 +176,7 @@ export function assertTurn(game:Game,actorId:string,expectedTurn:number,now:numb
   if(game.submission)throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
   if(game.deadline!==null&&now>=game.deadline+graceMs) throw new Error('หมดเวลาแล้ว รออัปเดตตาปัจจุบัน');
   if(expectedTurn!==game.turnNumber) throw new Error('ตาเปลี่ยนแล้ว กรุณาส่งคำอีกครั้ง');
+  if(game.pausedIds?.includes(actorId)) throw new Error('กำลังพักตรวจคำ กดกลับเข้าเกมก่อนส่งคำ');
   if(game.mode==='online'&&game.players[game.turnIndex].id!==actorId) throw new Error('ยังไม่ถึงตาของคุณ');
   if(game.mode==='shared'&&actorId!==game.hostId) throw new Error('ใช้เครื่องที่สร้างเกมเพื่อส่งคำ');
 }
@@ -334,11 +335,13 @@ export function appealReset(game:Game,eventId:string,now:number) {
   // Descendants stay reset; an appeal only restores the disputed word.
 }
 export function scoreboard(game:Game) {
-  return game.players.map(p=>({id:p.id,name:p.name,score:game.competition?.totals[p.id]??0,setScore:game.competition?.setPoints[p.id]??0,roundScore:game.competition?.roundPoints[p.id]??0,active:activeIds(game).includes(p.id),pending:game.chain.filter(w=>w.playerId===p.id&&w.check!=='valid').length}));
+  const playing=playingIds(game),paused=game.pausedIds??[];
+  return game.players.map(p=>({id:p.id,name:p.name,score:game.competition?.totals[p.id]??0,setScore:game.competition?.setPoints[p.id]??0,roundScore:game.competition?.roundPoints[p.id]??0,active:playing.includes(p.id),paused:paused.includes(p.id),pending:game.chain.filter(w=>w.playerId===p.id&&w.check!=='valid').length}));
 }
 export function publicGame(game:Game,revision:number,youId:string,now=Date.now()) {
   const {processed,lease,players,archiveWords,submission,...safe}=game;
-  const reviewing=game.status==='ended'&&!game.continuation;
+  const isPaused=Boolean(game.pausedIds?.includes(youId));
+  const reviewing=(game.status==='ended'&&!game.continuation)||(isPaused&&!game.competition?.setComplete);
   const challenge=game.challenge;
   const publicChallenge=challenge?(({votes,...rest})=>({...rest,votesCast:Object.keys(votes).length,votedIds:Object.keys(votes),youVote:votes[youId]??null, tally:['resolved','judging'].includes(challenge.phase)?{yes:Object.values(votes).filter(Boolean).length,no:Object.values(votes).filter(v=>!v).length}:null}))(challenge):null;
   const reviewPool=['playing'].includes(game.status)?game.chain.filter(w=>w.playerId&&(!w.phaseId||w.phaseId===game.roundId)&&!w.manual&&(w.check==='review'||w.languageStatus==='uncertain')):[];
@@ -359,11 +362,25 @@ export function requiresVerification(game:Game){return !game.continuation&&(game
 export function roundWords(game:Game):Word[] {
   return [...new Map([...(game.archiveWords??[]),...game.chain,...game.events.flatMap(e=>e.removed)].map(w=>[w.id,w])).values()];
 }
+export function resolveRemainingPausedWinner(game:Game):string|null {
+  const c=game.competition,paused=game.pausedIds??[];
+  if(!c||c.setComplete||!paused.length)return null;
+  const playing=playingIds(game);
+  if(playing.length>1)return null;
+  for(const pid of [...paused]){
+    if(c.setComplete)break;
+    eliminate(game,pid);
+  }
+  game.pausedIds=[];
+  return c.setComplete?c.winnerId:null;
+}
 export function finishRound(game:Game,loserId:string,reason:RoundResult['reason'],now:number) {
   if(game.status!=='playing'||!activeIds(game).includes(loserId))return;
   if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase)){game.challenge.phase='cancelled';game.challenge.deadline=null;}
   if(!game.competition)prepareCompetition(game);
+  game.pausedIds=(game.pausedIds??[]).filter(id=>id!==loserId);
   eliminate(game,loserId);
+  resolveRemainingPausedWinner(game);
   game.submission=null;game.result={loserId,reason,at:now};game.status='ended';game.deadline=null;game.startCountdown=null;game.turnNumber++;
   game.continuation=null;
   if(!game.competition!.setComplete){

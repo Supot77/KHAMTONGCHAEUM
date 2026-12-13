@@ -4,9 +4,9 @@ import { RoomUnavailableError } from './room-lifecycle.ts';
 import { advanceChallenge,openChallenge,debate,readyToVote,castVote } from './challenge.ts';
 import { validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
-import { createGame, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, assertSpellingPromptWord, confirmSpellingWord, validateSpellingExplanation, evaluateWords, resolveManually, appealReset } from './game.ts';
+import { createGame, finishRound, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, assertSpellingPromptWord, confirmSpellingWord, validateSpellingExplanation, evaluateWords, resolveManually, appealReset } from './game.ts';
 import { playerName } from './player-name.ts';
-import { activeIds } from './competition.ts';
+import { activeIds, playingIds, nextActiveIndex } from './competition.ts';
 import type { Game } from './game.ts';
 import { AiError } from './gemini.ts';
 import type { LanguageProvider } from './gemini.ts';
@@ -58,7 +58,7 @@ export class RoomService {
   }
   async command(command:Command) {
     const hash=await tokenHash(command.token);const now=this.clock();
-    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','confirmSpelling','explainSpelling','appeal','lobby','review','confirmReview','challenge','debate','readyVote','vote','pickStarter','starterMode'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
+    if(!['create','join','leave','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','confirmSpelling','explainSpelling','appeal','lobby','review','confirmReview','challenge','debate','readyVote','vote','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
     if(command.action==='create') {
       const names=command.mode==='shared'&&Array.isArray(command.names)?command.names:[command.name];
       if(names.some(n=>typeof n!=='string'))throw new Error('กรุณาใส่ชื่อผู้เล่น');
@@ -98,7 +98,7 @@ export class RoomService {
     }
     const updated=await this.mutate(code,game=>{
       expireSubmission(game,now);
-      if(game.submission&&['pass','challenge','accept','reject','editWord','confirmSpelling','explainSpelling','appeal'].includes(command.action))throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
+      if(game.submission&&['pass','challenge','accept','reject','editWord','confirmSpelling','explainSpelling','appeal','pauseReview'].includes(command.action))throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
       let player=game.players.find(p=>p.tokenHash===hash);
       if(command.action==='join'){
         if(player)return player.id;
@@ -121,7 +121,13 @@ export class RoomService {
       if(command.action==='debate')debate(game,actor,command.text,command.finish===true,now);
       if(command.action==='readyVote')readyToVote(game,actor,host);
       if(command.action==='vote')castVote(game,actor,command.connected,now);
-      if(['start','retry','end','reject','accept','appeal','lobby','confirmReview','pickStarter','starterMode'].includes(command.action)&&!host)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
+      if(['start','retry','end','reject','accept','appeal','lobby','confirmReview','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview'].includes(command.action)&&!host)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
+      if(command.action==='turnSeconds'){
+        if(game.status!=='lobby')throw new Error('เปลี่ยนเวลาต่อตาได้ในหน้าห้องรอเท่านั้น');
+        const secs=Number(command.seconds);
+        if(!Number.isInteger(secs)||![0,15,30,45,60].includes(secs))throw new Error('เวลาต้องเป็น 15, 30, 45, 60 วินาที หรือปิดเวลา');
+        game.turnSeconds=secs;
+      }
       if(command.action==='starterMode'){
         if(game.status!=='lobby')throw new Error('เปลี่ยนการสุ่มคนเริ่มได้ในหน้าห้องรอเท่านั้น');
         if(typeof command.randomStarter!=='boolean')throw new Error('การตั้งค่าผู้เล่นเริ่มต้นไม่ถูกต้อง');
@@ -149,7 +155,47 @@ export class RoomService {
       }
       if(command.action==='retry'){game.aiError=null;game.nextCheckAt=0;for(const w of roundWords(game))if(w.check==='error')w.check='pending';}
       if(command.action==='end'){game.submission=null;game.startCountdown=null;if(game.status!=='playing')throw new Error('ยังไม่ได้เริ่มเล่น');if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase)){game.challenge.phase='cancelled';game.challenge.deadline=null;}game.status='ended';game.deadline=null;}
-      if(command.action==='lobby'){game.submission=null;game.startCountdown=null;if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))game.challenge.phase='cancelled';game.roundId=crypto.randomUUID();game.status='lobby';game.starterId=null;game.deadline=null;game.lease=null;game.aiError=null;game.nextCheckAt=0;}
+      if(command.action==='pauseReview'){
+        if(game.status!=='playing')throw new Error('พักตรวจคำได้ระหว่างเล่นเท่านั้น');
+        if(game.startCountdown)throw new Error('กำลังนับถอยหลัง รอเริ่มก่อนพักตรวจคำ');
+        if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))throw new Error('กำลังชาเลนจ์ รอผลก่อนพักตรวจคำ');
+        if(game.mode==='shared'){
+          game.submission=null;game.startCountdown=null;game.result=null;game.continuation=null;game.status='ended';game.deadline=null;
+          game.notice='เจ้าของห้องพักเวลาชั่วคราวเพื่อตรวจคำ';
+        }else{
+          if((game.pausedIds??[]).includes(player.id))throw new Error('คุณกำลังพักตรวจคำอยู่แล้ว');
+          if(!playingIds(game).includes(player.id))throw new Error('คุณตกรอบในเซ็ตนี้แล้ว รอตรวจคำหลังจบเซ็ต');
+          const otherPlaying=playingIds(game).filter(id=>id!==player.id);
+          if(otherPlaying.length<=1){
+            finishRound(game,player.id,'pause',now);
+            if(otherPlaying[0])game.notice=`${player.name} พักตรวจคำ — เหลือ ${playerName(game,otherPlaying[0])} คนเดียว ชนะเซ็ตนี้ทันที`;
+          }else{
+            game.pausedIds=[...(game.pausedIds??[]),player.id];
+            if(game.players[game.turnIndex]?.id===player.id){
+              game.turnIndex=nextActiveIndex(game,game.turnIndex);
+              game.turnNumber++;
+              game.deadline=game.turnSeconds?now+game.turnSeconds*1000:null;
+              game.notice=`${player.name} พักตรวจคำ — ข้ามตาให้ ${game.players[game.turnIndex].name} เล่นต่อบนคำล่าสุด`;
+            }else{
+              game.notice=`${player.name} พักตรวจคำชั่วคราว — คนที่เหลือเล่นต่อตามปกติ`;
+            }
+          }
+        }
+      }
+      if(command.action==='resumeReview'){
+        if(game.mode==='shared'){
+          if(game.status!=='ended'||game.continuation||game.competition?.setComplete||game.result)throw new Error('กลับมาเล่นต่อจากจุดพักไม่ได้');
+          game.status='playing';
+          game.deadline=game.turnSeconds?now+game.turnSeconds*1000:null;
+          game.notice=`กลับมาเล่นต่อตาของ ${game.players[game.turnIndex]?.name??''}`.trim();
+        }else{
+          if(!(game.pausedIds??[]).includes(player.id))throw new Error('ไม่ได้อยู่ในสถานะพักตรวจคำ');
+          if(game.competition?.setComplete||!['playing','ended'].includes(game.status)||(game.status==='ended'&&!game.continuation))throw new Error('เซ็ตนี้จบแล้ว ไม่สามารถกลับเข้าเซ็ตเดิมได้');
+          game.pausedIds=(game.pausedIds??[]).filter(id=>id!==player.id);
+          game.notice=`${player.name} ตรวจคำเสร็จและกลับเข้าเกมแล้ว`;
+        }
+      }
+      if(command.action==='lobby'){game.submission=null;game.startCountdown=null;if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))game.challenge.phase='cancelled';game.roundId=crypto.randomUUID();game.status='lobby';game.starterId=null;game.pausedIds=[];game.deadline=null;game.lease=null;game.aiError=null;game.nextCheckAt=0;}
       if(command.action==='editWord'){
         const target=game.chain.find(w=>w.id===command.wordId);
         if(!target)throw new Error('ไม่พบคำที่ต้องการแก้');
@@ -160,7 +206,8 @@ export class RoomService {
       if(command.action==='accept'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว');resolveManually(game,String(command.wordId),now,Array.isArray(command.syllables)?command.syllables as string[]:undefined);}
       if(command.action==='appeal'){if(game.status!=='playing')throw new Error('รอบนี้จบแล้ว ให้ตรวจทานฐานคำแทน');appealReset(game,String(command.eventId),now);}
       if(command.action==='review'){
-        if(game.status!=='ended')throw new Error('ตรวจทานคำได้หลังจบรอบเท่านั้น');
+        const canReview=game.status==='ended'||(Boolean(game.pausedIds?.includes(player.id))&&!game.competition?.setComplete);
+        if(!canReview)throw new Error('ตรวจทานคำได้หลังจบรอบหรือขณะพักตรวจคำเท่านั้น');
         const word=roundWords(game).find(w=>w.id===command.wordId);if(!word)throw new Error('ไม่พบคำนี้ในรอบ');
         const analysis=validateAnalysis(word.text,command.analysis);
         if(game.reviews?.[word.id]?.status==='confirming'&&(game.reviews[word.id].leaseUntil??0)>now)throw new Error('กำลังบันทึกคำนี้ กรุณารอสักครู่');
@@ -352,7 +399,9 @@ export class RoomService {
     const state=await this.mutate(code,game=>{
       claimed=false;
       const player=game.players.find(p=>p.tokenHash===hash);if(!player)throw new Error('คุณไม่ได้อยู่ในห้องนี้');
-      if(game.status!=='ended'||game.continuation)throw new Error('ขอตรวจใหม่ได้หลังจบเซ็ตหรือพักตรวจคำเท่านั้น');
+      if(game.status!=='ended'||game.continuation){
+        if(!(game.pausedIds?.includes(player.id)&&!game.competition?.setComplete))throw new Error('ขอตรวจใหม่ได้หลังจบเซ็ตหรือพักตรวจคำเท่านั้น');
+      }
       const proposal=game.reviews?.[wordId];if(!proposal||proposal.id!==proposalId)throw new Error('ข้อเสนอเปลี่ยนแล้ว กรุณาส่งใหม่');
       if(proposal.status==='answered'||proposal.status==='approved'||proposal.status==='confirming'||(proposal.status==='checking'&&(proposal.leaseUntil??0)>this.clock()))return player.id;
       if(!this.provider.configured)throw new Error('ยังไม่ได้ตั้งค่า Gemini API Key');
@@ -375,7 +424,9 @@ export class RoomService {
     const wordId=String(command.wordId),proposalId=String(command.proposalId),useModel=command.useModel!==false;
     const state=await this.mutate(code,game=>{
       const player=game.players.find(p=>p.tokenHash===hash);if(player?.id!==game.hostId)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
-      if(game.status!=='ended'||game.continuation)throw new Error('ยืนยันข้อมูลคำได้หลังจบเซ็ตหรือพักตรวจคำเท่านั้น');
+      if(game.status!=='ended'||game.continuation){
+        if(!(game.pausedIds?.includes(player.id)&&!game.competition?.setComplete))throw new Error('ยืนยันข้อมูลคำได้หลังจบเซ็ตหรือพักตรวจคำเท่านั้น');
+      }
       const r=game.reviews?.[wordId];if(!r||r.id!==proposalId)throw new Error('ข้อเสนอเปลี่ยนแล้ว กรุณาตรวจทานอีกครั้ง');
       if(r.approvedId===r.id)return player.id;
       if(r.status==='confirming'&&(r.leaseUntil??0)>this.clock())throw new Error('กำลังบันทึก กรุณารอสักครู่');
