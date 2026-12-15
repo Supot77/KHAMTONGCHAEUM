@@ -834,18 +834,15 @@ export function CheckerBoard() {
         {!state.manualMode && provider && !provider.configured && (
           <div className="provider-notice checker-provider-banner">
             <div>
-              <strong>ยังไม่ได้เชื่อม Gemini API Key</strong>
-              <p>
-                ระบบยังตรวจคำเต็มซ้ำและคำที่มีในฐานข้อมูลได้ทันที
-                แต่คำใหม่จะยังไม่ถูกแบ่งพยางค์อัตโนมัติ (สลับเป็นโหมดตรวจเองหรือใส่คีย์ได้ที่ตั้งค่า)
-              </p>
+              <strong>ยังไม่ได้ตั้งคีย์ Gemini</strong>
+              <p>ตรวจคำซ้ำและฐานคำได้ ส่วนคำใหม่ให้กดตรวจเอง</p>
             </div>
             <button
               type="button"
               className="text-button"
               onClick={() => setModal('setup')}
             >
-              ดูวิธีตั้งค่า <ArrowUpRight size={14} aria-hidden="true" />
+              ตั้งค่า <ArrowUpRight size={14} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -891,7 +888,7 @@ export function CheckerBoard() {
             </div>
             <p>{describeCheckerRejection(latestRejected)}</p>
             <p className="checker-alert-anchor">
-              ระบบไม่นับคำนี้เข้าสายคำ — คำถัดไปต่อจาก{' '}
+              ต่อจาก:{' '}
               <strong>
                 {anchor
                   ? `${formatNumberLabel(anchor)} “${anchor.text}”`
@@ -974,9 +971,6 @@ export function CheckerBoard() {
             ) : (
               <div className="checker-empty-anchor">
                 <h2>ยังไม่มีคำตั้งต้น</h2>
-                <p className="muted">
-                  พิมพ์คำแรกที่ผู้เล่นพูดได้เลย หรือกดสุ่มคำตั้งต้นจากฐานคำ
-                </p>
                 <button
                   type="button"
                   className="button subtle small-button"
@@ -1046,13 +1040,6 @@ export function CheckerBoard() {
                 <Send size={18} aria-hidden="true" />
               </button>
             </form>
-
-            <p className="checker-input-hint">
-              ตรวจคำเต็มซ้ำกับทุกคำในสายทันที
-              {state.manualMode
-                ? ' · โหมดตรวจเอง (ตรวจพยางค์เมื่อแบ่งพยางค์ไว้)'
-                : ' · ฐานคำและ AI ช่วยแบ่งพยางค์และตรวจคำนามอัตโนมัติ'}
-            </p>
           </div>
         </section>
 

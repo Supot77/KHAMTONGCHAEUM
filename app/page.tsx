@@ -37,7 +37,6 @@ export default function Page() {
           </span>
           <span>
             คำต้อง<span className="violet">เชื่อม</span>
-            <small>เพื่อน คำ และความคิดไว</small>
           </span>
         </a>
         <nav aria-label="เมนูหลัก">
@@ -290,10 +289,10 @@ export default function Page() {
         <Dialog title="ออกจากห้อง?" onClose={() => setModal(null)}>
           <p className="dialog-intro">
             {room.game?.mode === 'shared'
-              ? 'วงที่เล่นบนเครื่องนี้จะถูกปิด และนำทุกชื่อออกจากห้อง'
+              ? 'ปิดวงนี้และออกจากห้อง?'
               : room.game?.isHost
-                ? 'คุณเป็นเจ้าของห้อง: หากกด “ออกจากห้อง” ระบบจะโอนสิทธิ์ให้เพื่อนคนถัดไป หรือเลือก “ปิดห้องถาวร” เพื่อยุติวงสำหรับทุกคนทันที'
-                : 'ชื่อของคุณจะถูกนำออกจากห้อง ห้องจะปิดเมื่อไม่มีใครเหลือ'}
+                ? 'ออกและโอนสิทธิ์ให้เพื่อน หรือปิดห้องถาวร?'
+                : 'ออกจากห้องนี้?'}
           </p>
           {room.error && (
             <p role="alert" className="inline-error">
@@ -336,11 +335,9 @@ export default function Page() {
       )}
 
       {modal === 'close' && (
-        <Dialog title="ปิดห้องนี้ถาวร?" onClose={() => setModal(null)}>
+        <Dialog title="ปิดห้องถาวร?" onClose={() => setModal(null)}>
           <p className="dialog-intro">
-            {room.game?.mode === 'shared'
-              ? 'วงที่เล่นบนเครื่องนี้จะถูกปิดทันที และลบข้อมูลห้องนี้ออกจากระบบ'
-              : 'สมาชิกทุกคนในห้องจะออกจากวงทันที และห้องนี้จะถูกลบไม่สามารถกลับเข้าด้วยรหัสเดิมได้อีก'}
+            ปิดห้องและลบข้อมูลห้องนี้ออกจากระบบทันที?
           </p>
           {room.error && (
             <p role="alert" className="inline-error">

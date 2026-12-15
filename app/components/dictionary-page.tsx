@@ -185,9 +185,7 @@ export function DictionaryPage() {
           <span className="dictionary-mark" aria-hidden="true">
             <BookOpen size={22} />
           </span>
-          <span>
-            คำต้องเชื่อม<small>คลังคำศัพท์ของผู้เล่น</small>
-          </span>
+          <span>คำต้องเชื่อม</span>
         </a>
         <nav aria-label="เมนูหลัก">
           <a className="nav-button" href="/checker">
@@ -202,9 +200,8 @@ export function DictionaryPage() {
       <main id="main-content" className="dictionary-main">
         <section className="dictionary-intro">
           <h1>
-            ทุกคำ มีที่มา<span className="violet">และพยางค์ของมัน</span>
+            คลังคำศัพท์<span className="violet">ในเกม</span>
           </h1>
-          <p>ค้นคำ อ่านการแบ่งพยางค์ และช่วยกันทำให้คลังคำแม่นขึ้น</p>
         </section>
 
         <form
@@ -236,32 +233,21 @@ export function DictionaryPage() {
           </button>
         </form>
 
-        <div className="dictionary-membership">
-          {canEdit ? (
-            <>
-              <div className="dictionary-membership-meta">
-                <span>
-                  ห้อง <strong>{code}</strong>
-                </span>
-                <span>
-                  ผู้เล่น{' '}
-                  <strong>
-                    {room.game!.players.find((p) => p.id === room.game!.youId)?.name}
-                  </strong>
-                </span>
-              </div>
-              <span>ผู้เล่นในห้องร่วมแก้ไขได้ โดยเวลาของเกมยังเดินปกติ</span>
-            </>
-          ) : (
-            <>
-              <span>ค้นหาและอ่านคำได้ทุกคน ไม่ต้องเข้าห้อง</span>
-              <a href="/">
-                เข้าห้องเพื่อแก้ไขคำหรือให้ AI ช่วยตรวจ{' '}
-                <ArrowRight size={14} aria-hidden="true" />
-              </a>
-            </>
-          )}
-        </div>
+        {canEdit && (
+          <div className="dictionary-membership">
+            <div className="dictionary-membership-meta">
+              <span>
+                ห้อง <strong>{code}</strong>
+              </span>
+              <span>
+                <strong>
+                  {room.game!.players.find((p) => p.id === room.game!.youId)?.name}
+                </strong>
+              </span>
+            </div>
+            <span>แก้ไขคำได้</span>
+          </div>
+        )}
 
         {notice && (
           <p className="dictionary-notice" role="status">

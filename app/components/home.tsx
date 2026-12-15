@@ -38,7 +38,7 @@ const NICKNAME_KEY = 'khamtongchaeum-nickname-v1';
 const MODE_LABELS: Record<PlayMode, string> = {
   online: 'ห้องออนไลน์',
   shared: 'เครื่องเดียวกัน',
-  checker: 'โหมดกรรมการตรวจคำซ้ำ',
+  checker: 'ตรวจคำซ้ำ',
 };
 
 export function Home({ busy, configured, connect, onSetup }: Props) {
@@ -131,17 +131,12 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
           <br />
           อย่าให้พยางค์<span className="underline-coral">ซ้ำ</span>
         </h1>
-        <p className="intro-description">
-          ชวนเพื่อนมาต่อคำนาม{' '}
-          <br />
-          ความหมายเชื่อมกัน พยางค์ไม่ซ้ำ
-        </p>
+        <p className="intro-description">ต่อคำนามให้เชื่อมกัน ห้ามพยางค์ซ้ำ</p>
 
         <div
           className="word-art"
           aria-label="ตัวอย่าง ทะเล เชื่อมกับ ปลา เชื่อมกับ แมว"
         >
-          <span className="art-caption">ความหมายเชื่อมกัน พยางค์ไม่ซ้ำ</span>
           <div className="art-chain">
             <span className="art-tile art-one">
               ทะเล<span>ทะ / เล</span>
@@ -155,32 +150,13 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
               แมว<span>แมว</span>
             </span>
           </div>
-          <div className="art-footnote">
-            <Users size={15} aria-hidden="true" />
-            <span>ความเชื่อมโยง เพื่อนในวงเป็นคนตัดสิน</span>
-          </div>
-        </div>
-
-        <div className="home-facts">
-          <span>
-            <Users size={16} aria-hidden="true" /> 2 ถึง 8 คน
-          </span>
-          <span>
-            <Timer size={16} aria-hidden="true" /> ตั้งเวลาได้
-          </span>
-          <span>
-            <Shuffle size={16} aria-hidden="true" /> สุ่มคนเริ่มได้
-          </span>
         </div>
       </section>
 
       <section className="setup-card" aria-labelledby="setup-heading">
         {step === 1 ? (
           <>
-            <div className="wizard-head">
-              <span className="wizard-step-pill">ขั้นที่ 1 / 2</span>
-            </div>
-            <h2 id="setup-heading">เลือกโหมดที่ต้องการเล่น</h2>
+            <h2 id="setup-heading">วันนี้เล่นแบบไหน?</h2>
 
             <div className="wizard-mode-stack" role="group" aria-label="เลือกโหมดเล่น">
               <button
@@ -193,7 +169,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                 </span>
                 <span className="wizard-mode-copy">
                   <strong>ห้องออนไลน์</strong>
-                  <span>คนละเครื่อง ใช้รหัสเข้าห้อง</span>
+                  <span>เล่นคนละเครื่อง</span>
                 </span>
                 <ChevronRight size={20} className="wizard-chevron" aria-hidden="true" />
               </button>
@@ -208,7 +184,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                 </span>
                 <span className="wizard-mode-copy">
                   <strong>เล่นเครื่องเดียวกัน</strong>
-                  <span>ผลัดกันพิมพ์ 2–8 คนในเครื่องเดียว</span>
+                  <span>ผลัดกันพิมพ์ 2–8 คน</span>
                 </span>
                 <ChevronRight size={20} className="wizard-chevron" aria-hidden="true" />
               </button>
@@ -222,8 +198,8 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                   <ClipboardCheck size={22} />
                 </span>
                 <span className="wizard-mode-copy">
-                  <strong>โหมดกรรมการตรวจคำซ้ำ</strong>
-                  <span>เล่นปากเปล่า ไม่ต้องสร้างห้อง</span>
+                  <strong>ตรวจคำซ้ำ</strong>
+                  <span>โหมดกรรมการหน้าชั้น</span>
                   {savedCheckerCount > 0 && (
                     <small className="wizard-saved-note">
                       มีรอบค้างอยู่ {savedCheckerCount} คำ
@@ -244,12 +220,12 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
               >
                 <ArrowLeft size={16} aria-hidden="true" /> เปลี่ยนโหมด
               </button>
-              <span className="wizard-step-pill">ขั้นที่ 2 / 2 · {MODE_LABELS[mode]}</span>
+              <span className="wizard-step-pill">{MODE_LABELS[mode]}</span>
             </div>
 
             {mode === 'online' && (
               <>
-                <h2 id="setup-heading">ตั้งค่าห้องออนไลน์</h2>
+                <h2 id="setup-heading">ห้องออนไลน์</h2>
                 <div className="tabs wizard-submode-tabs" role="tablist" aria-label="ตัวเลือกห้องออนไลน์">
                   <button
                     type="button"
@@ -274,11 +250,11 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
             )}
 
             {mode === 'shared' && (
-              <h2 id="setup-heading">ใส่ชื่อและกติกาในวง</h2>
+              <h2 id="setup-heading">เล่นเครื่องเดียวกัน</h2>
             )}
 
             {mode === 'checker' && (
-              <h2 id="setup-heading">ตั้งค่าโหมดกรรมการตรวจคำซ้ำ</h2>
+              <h2 id="setup-heading">โหมดกรรมการตรวจคำซ้ำ</h2>
             )}
 
             <form onSubmit={submit} className="setup-form wizard-form">
@@ -532,20 +508,15 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
           </>
         )}
 
-        <div className="setup-bottom">
-          <span
-            className={`small-dot ${configured ? 'green' : ''}`}
-            aria-hidden="true"
-          />
-          <span>
-            {configured ? 'พร้อมตรวจคำอัตโนมัติ' : 'ยังไม่ได้เชื่อมระบบตรวจคำ'}
-          </span>
-          {!configured && (
+        {!configured && (
+          <div className="setup-bottom">
+            <span className="small-dot" aria-hidden="true" />
+            <span>ยังไม่ได้เชื่อมระบบตรวจคำ</span>
             <button type="button" className="text-button" onClick={onSetup}>
               ตั้งค่า <ArrowUpRight size={14} aria-hidden="true" />
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
     </main>
   );

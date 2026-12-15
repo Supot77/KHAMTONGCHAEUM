@@ -26,9 +26,8 @@ export function ContinuationCountdown({
           aria-live="polite"
           aria-atomic="true"
         >
-          <p className="continuation-ready">เตรียมตัวเริ่มเกม</p>
           <h2>
-            กำลังจะเริ่มเซ็ต {game.competition?.set ?? 1}/{game.setsPerRound ?? 5}
+            เริ่มเซ็ต {game.competition?.set ?? 1}/{game.setsPerRound ?? 5}
           </h2>
           <div
             key={seconds}
@@ -41,10 +40,9 @@ export function ContinuationCountdown({
             {game.randomStarter ? 'สุ่มได้ ' : 'เริ่มที่ '}
             <strong>{name(start.starterId)}</strong>
           </p>
-          <p className="continuation-word">เตรียมเชื่อมคำแรกพร้อมกัน</p>
           <small>
             {game.players.filter((p) => p.active).length} คน ·{' '}
-            {game.turnSeconds ? `${game.turnSeconds} วินาที/ตา` : 'ไม่จับเวลา'}
+            {game.turnSeconds ? `${game.turnSeconds} วิ` : 'ไม่จับเวลา'}
           </small>
         </section>
       </div>
