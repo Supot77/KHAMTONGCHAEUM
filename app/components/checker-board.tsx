@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpDown,
   ArrowUpRight,
   BookOpen,
@@ -11,7 +13,6 @@ import {
   ClipboardCheck,
   HelpCircle,
   Link2,
-  ListOrdered,
   LoaderCircle,
   Pencil,
   Plus,
@@ -775,59 +776,95 @@ export function CheckerBoard() {
       )}
 
       <main id="main-content" className="checker-layout">
-        <section className="checker-toolbar" aria-label="แถบควบคุมรอบตรวจคำ">
-          <div className="checker-round-info">
-            <span className="live-chip">
-              <ClipboardCheck size={15} aria-hidden="true" />
-              โหมดกรรมการ · รอบที่ {state.roundNumber}
-            </span>
-            <div className="checker-stats">
-              <span>ในสาย {evaluation.activeCount} คำ</span>
-              <span>ไม่ผ่าน {evaluation.rejectedCount} คำ</span>
-              {!state.manualMode && evaluation.pendingCount > 0 && (
-                <span className="checker-pending-stat">
-                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  รอตรวจ {evaluation.pendingCount} คำ
+        <section className="checker-top-panel" aria-label="ตั้งค่าและควบคุมโหมดตรวจคำซ้ำ">
+          <div className="checker-toolbar-row">
+            <div className="checker-round-info">
+              <span className="live-chip">
+                <ClipboardCheck size={15} aria-hidden="true" />
+                รอบที่ {state.roundNumber}
+              </span>
+              <div className="checker-stats">
+                <span>ในสาย {evaluation.activeCount} คำ</span>
+                <span>ไม่ผ่าน {evaluation.rejectedCount} คำ</span>
+                {!state.manualMode && evaluation.pendingCount > 0 && (
+                  <span className="checker-pending-stat">
+                    <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                    รอตรวจ {evaluation.pendingCount} คำ
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="checker-toolbar-actions">
+              <label className="checker-mode-toggle">
+                <input
+                  type="checkbox"
+                  checked={state.manualMode}
+                  onChange={(e) => {
+                    setState((prev) => ({
+                      ...prev,
+                      manualMode: e.target.checked,
+                    }));
+                    setAiError('');
+                  }}
+                />
+                <span>
+                  {state.manualMode ? 'ตรวจเอง (ไม่ใช้ AI)' : 'ตรวจด้วย AI'}
                 </span>
-              )}
+              </label>
+
+              <button
+                type="button"
+                className="button subtle small-button"
+                disabled={busy || !state.items.length}
+                onClick={handleUndo}
+              >
+                <Undo2 size={16} aria-hidden="true" /> ย้อนกลับ
+              </button>
             </div>
           </div>
 
-          <div className="checker-toolbar-actions">
-            <label className="checker-mode-toggle">
-              <input
-                type="checkbox"
-                checked={state.manualMode}
-                onChange={(e) => {
-                  setState((prev) => ({
-                    ...prev,
-                    manualMode: e.target.checked,
-                  }));
-                  setAiError('');
-                }}
-              />
-              <span>
-                {state.manualMode ? 'ตรวจเอง (ไม่ใช้ AI)' : 'ตรวจด้วย AI อัตโนมัติ'}
-              </span>
-            </label>
-
+          <div className="checker-setup-bar">
+            <span className="checker-setup-label">ตั้งค่ารอบ:</span>
+            <button
+              type="button"
+              className="button subtle small-button"
+              disabled={busy}
+              onClick={() => void startNewRoundWithRandom(state.manualMode)}
+            >
+              <Shuffle size={15} aria-hidden="true" /> สุ่มคำตั้งต้น
+            </button>
             <button
               type="button"
               className="button subtle small-button"
               disabled={busy || !state.items.length}
-              onClick={handleUndo}
+              onClick={startNewRoundBlank}
             >
-              <Undo2 size={16} aria-hidden="true" /> ย้อนกลับ
+              <RotateCcw size={15} aria-hidden="true" /> ล้างเริ่มว่าง
             </button>
-
-            <button
-              type="button"
-              className="button primary small-button"
-              disabled={busy}
-              onClick={() => setModal('newRound')}
+            <form
+              onSubmit={(e) => void startNewRoundCustom(e)}
+              className="checker-inline-seed-form"
             >
-              <RotateCcw size={16} aria-hidden="true" /> เริ่มรอบใหม่
-            </button>
+              <label className="sr-only" htmlFor="top-custom-seed">
+                ตั้งคำตั้งต้นเอง
+              </label>
+              <input
+                id="top-custom-seed"
+                value={customSeedInput}
+                onChange={(e) => setCustomSeedInput(e.target.value)}
+                placeholder="ตั้งคำตั้งต้นเอง…"
+                maxLength={200}
+                autoComplete="off"
+              />
+              <button
+                type="submit"
+                className="button subtle small-button"
+                disabled={busy || !customSeedInput.trim()}
+              >
+                ตั้งคำแรก
+              </button>
+            </form>
           </div>
         </section>
 
@@ -867,6 +904,69 @@ export function CheckerBoard() {
             </button>
           </div>
         )}
+
+        <section className="submit-area is-your-turn checker-entry-strip" aria-label="ส่งคำตรวจ">
+          <div className="checker-entry-anchor">
+            {anchor ? (
+              <>
+                <span className="checker-entry-label">ต่อจาก:</span>
+                <strong className="checker-entry-word">{anchor.text}</strong>
+                {anchor.syllables && (
+                  <span className="checker-entry-syllables">
+                    ({anchor.syllables.join(' / ')})
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="checker-entry-label">คำแรกของรอบ</span>
+            )}
+          </div>
+
+          <form onSubmit={(e) => void handleSubmit(e)} className="checker-entry-form">
+            <div className="checker-word-field">
+              <label className="sr-only" htmlFor="checker-word">
+                คำที่ผู้เล่นพูด
+              </label>
+              <input
+                ref={wordInputRef}
+                id="checker-word"
+                placeholder={
+                  anchor
+                    ? `พิมพ์คำนามที่ต่อจาก “${anchor.text}”…`
+                    : 'พิมพ์คำนามคำแรก…'
+                }
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={200}
+                value={wordInput}
+                onChange={(e) => setWordInput(e.target.value)}
+              />
+            </div>
+            <div className="checker-speaker-field">
+              <label className="sr-only" htmlFor="checker-speaker">
+                ชื่อผู้พูด (ไม่บังคับ)
+              </label>
+              <User size={16} className="checker-speaker-icon" aria-hidden="true" />
+              <input
+                id="checker-speaker"
+                placeholder="ผู้พูด (ไม่บังคับ)"
+                autoComplete="off"
+                maxLength={20}
+                value={speakerInput}
+                onChange={(e) => setSpeakerInput(e.target.value)}
+              />
+            </div>
+            <button
+              type="submit"
+              className="button primary checker-entry-submit"
+              disabled={busy || !wordInput.trim()}
+            >
+              <span>ส่งตรวจคำ</span>
+              <Send size={17} aria-hidden="true" />
+            </button>
+          </form>
+        </section>
 
         {showAlert && latestRejected && (
           <section className="reset-alert checker-reject-alert" role="alert">
@@ -920,128 +1020,6 @@ export function CheckerBoard() {
             </div>
           </section>
         )}
-
-        <section className="checker-top-grid">
-          <div className="current-word-card checker-anchor-card">
-            <div className="current-word-label">
-              <span>
-                {anchor
-                  ? `คำล่าสุดในสาย (${formatNumberLabel(anchor)}) · ต่อจากคำนี้`
-                  : 'คำล่าสุดในสาย'}
-              </span>
-              {anchor && (
-                <span
-                  className={`check-label ${
-                    anchor.status === 'valid' || anchor.manualOverride
-                      ? 'verified'
-                      : ''
-                  }`}
-                >
-                  {checkerStatusLabel(anchor)}
-                </span>
-              )}
-            </div>
-
-            {anchor ? (
-              <>
-                <div
-                  key={anchor.id}
-                  className="current-word-text word-tile-stage"
-                >
-                  <h1>{anchor.text}</h1>
-                  {anchor.syllables && (
-                    <div className="syllable-chips">
-                      {anchor.syllables.map((s, i) => (
-                        <span key={i}>{s}</span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="current-word-footer">
-                  <span>
-                    {anchor.isSeed
-                      ? 'คำตั้งต้น'
-                      : anchor.speaker
-                        ? `ผู้พูด: ${anchor.speaker}`
-                        : 'ไม่ระบุชื่อผู้พูด'}
-                  </span>
-                  <span>คำในสาย {evaluation.activeCount} คำ</span>
-                </div>
-              </>
-            ) : (
-              <div className="checker-empty-anchor">
-                <h2>ยังไม่มีคำตั้งต้น</h2>
-                <button
-                  type="button"
-                  className="button subtle small-button"
-                  disabled={busy}
-                  onClick={() => void startNewRoundWithRandom(state.manualMode)}
-                >
-                  <Shuffle size={16} aria-hidden="true" /> สุ่มคำตั้งต้นจากฐาน
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="submit-area is-your-turn checker-input-card">
-            <div className="your-turn">
-              <span className="avatar small-avatar color-0" aria-hidden="true">
-                <Plus size={16} />
-              </span>
-              <strong>พิมพ์คำที่ผู้เล่นพูด</strong>
-              <span className="your-turn-pill">
-                {anchor ? `ต่อจาก “${anchor.text}”` : 'คำแรกของรอบ'}
-              </span>
-            </div>
-
-            <form onSubmit={(e) => void handleSubmit(e)} className="checker-form">
-              <div className="checker-form-fields">
-                <div className="checker-word-field">
-                  <label className="sr-only" htmlFor="checker-word">
-                    คำที่ผู้เล่นพูด
-                  </label>
-                  <input
-                    ref={wordInputRef}
-                    id="checker-word"
-                    placeholder={
-                      anchor
-                        ? `พิมพ์คำนามที่ต่อจาก “${anchor.text}”…`
-                        : 'พิมพ์คำนามคำแรก…'
-                    }
-                    autoComplete="off"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    maxLength={200}
-                    value={wordInput}
-                    onChange={(e) => setWordInput(e.target.value)}
-                  />
-                </div>
-                <div className="checker-speaker-field">
-                  <label className="sr-only" htmlFor="checker-speaker">
-                    ชื่อผู้พูด (ไม่บังคับ)
-                  </label>
-                  <User size={16} className="checker-speaker-icon" aria-hidden="true" />
-                  <input
-                    id="checker-speaker"
-                    placeholder="ชื่อผู้พูด (ไม่บังคับ)"
-                    autoComplete="off"
-                    maxLength={20}
-                    value={speakerInput}
-                    onChange={(e) => setSpeakerInput(e.target.value)}
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                className="button primary checker-submit-btn"
-                disabled={busy || !wordInput.trim()}
-              >
-                <span>ส่งตรวจคำ</span>
-                <Send size={18} aria-hidden="true" />
-              </button>
-            </form>
-          </div>
-        </section>
 
         {activeSpellingPrompt && (
           <SpellingPromptDialog
@@ -1151,7 +1129,7 @@ export function CheckerBoard() {
           <div className="checker-history-header">
             <div className="panel-heading">
               <h2 id="checker-list-heading">
-                <ListOrdered size={18} aria-hidden="true" /> รายการคำทั้งหมดตามลำดับ
+                <Link2 size={18} aria-hidden="true" /> กระดานคำ
               </h2>
               <span className="count-pill">{evaluation.items.length}</span>
             </div>
@@ -1190,22 +1168,89 @@ export function CheckerBoard() {
                 onClick={() => setNewestFirst((v) => !v)}
               >
                 <ArrowUpDown size={15} aria-hidden="true" />
-                {newestFirst ? 'ล่าสุดอยู่บน' : 'เรียง 1 → ล่าสุด'}
+                {newestFirst ? 'ล่าสุดก่อน' : '1 → ล่าสุด'}
               </button>
             </div>
           </div>
+
+          {(() => {
+            const editingItem = editingId
+              ? displayedItems.find((i) => i.id === editingId) ??
+                evaluation.items.find((i) => i.id === editingId)
+              : undefined;
+            if (!editingItem) return null;
+            return (
+              <form
+                className="checker-edit-form checker-edit-panel"
+                onSubmit={(e) => void saveEdit(e, editingItem)}
+              >
+                <div className="checker-edit-panel-head">
+                  <strong>แก้คำ {formatNumberLabel(editingItem)}</strong>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="ปิดหน้าต่างแก้คำ"
+                    onClick={() => setEditingId(null)}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="checker-edit-grid">
+                  <label className="field-label">
+                    คำศัพท์
+                    <input
+                      value={editWordDraft}
+                      onChange={(e) => setEditWordDraft(e.target.value)}
+                      maxLength={200}
+                      required
+                    />
+                  </label>
+                  <label className="field-label">
+                    ผู้พูด (ไม่บังคับ)
+                    <input
+                      value={editSpeakerDraft}
+                      onChange={(e) => setEditSpeakerDraft(e.target.value)}
+                      maxLength={20}
+                      placeholder="เว้นว่างได้"
+                    />
+                  </label>
+                  <label className="field-label">
+                    แบ่งพยางค์เองคั่นด้วย / (ไม่บังคับ)
+                    <input
+                      value={editSyllablesDraft}
+                      onChange={(e) => setEditSyllablesDraft(e.target.value)}
+                      maxLength={400}
+                      placeholder="เช่น ทะ / เล"
+                    />
+                  </label>
+                </div>
+                <div className="checker-edit-actions">
+                  <button type="submit" className="button primary small-button">
+                    บันทึกการแก้
+                  </button>
+                  <button
+                    type="button"
+                    className="button subtle small-button"
+                    onClick={() => setEditingId(null)}
+                  >
+                    ยกเลิก
+                  </button>
+                </div>
+              </form>
+            );
+          })()}
 
           {displayedItems.length === 0 ? (
             <div className="checker-empty-list">
               <p>
                 {evaluation.items.length === 0
-                  ? 'ยังไม่มีคำในรอบนี้ — พิมพ์คำที่ผู้เล่นพูดด้านบนเพื่อเริ่มตรวจคำซ้ำ'
-                  : 'ไม่มีคำที่ตรงกับตัวกรองที่เลือก'}
+                  ? 'ยังไม่มีคำบนกระดาน — พิมพ์คำด้านบนหรือกดสุ่มคำตั้งต้นได้เลย'
+                  : 'ไม่มีคำในตัวกรองนี้'}
               </p>
             </div>
           ) : (
-            <ol className="checker-word-list">
-              {displayedItems.map((item) => {
+            <ol className="checker-chain-board">
+              {displayedItems.map((item, idx) => {
                 const isAnchor = anchor?.id === item.id;
                 const isRejected = !item.inChain;
                 const isEditing = editingId === item.id;
@@ -1216,48 +1261,49 @@ export function CheckerBoard() {
                     : item.status === 'review' || item.status === 'error'
                       ? 'is-review'
                       : 'is-pending';
+                const showConnector = idx < displayedItems.length - 1;
 
                 return (
-                  <li
-                    key={item.id}
-                    className={`checker-word-row ${
-                      isRejected ? 'is-rejected' : ''
-                    } ${isAnchor ? 'is-anchor' : ''}`}
-                  >
-                    <div className="checker-word-main">
-                      <span
-                        className={`checker-seq-badge ${
-                          item.isSeed ? 'is-seed' : isRejected ? 'is-rejected' : ''
-                        }`}
-                      >
-                        {formatNumberLabel(item)}
-                      </span>
-
-                      <div className="checker-word-body">
-                        <div className="checker-word-title-line">
-                          <strong className="checker-word-text">{item.text}</strong>
-                          {item.speaker && (
-                            <span className="checker-speaker-pill">
-                              <User size={12} aria-hidden="true" /> {item.speaker}
-                            </span>
-                          )}
-                          {isAnchor && (
-                            <span className="starter-pill">คำล่าสุดในสาย</span>
-                          )}
+                  <li key={item.id} className="checker-tile-unit">
+                    <div
+                      className={`checker-tile ${
+                        isRejected ? 'is-rejected' : ''
+                      } ${isAnchor ? 'is-anchor' : ''} ${isEditing ? 'is-editing' : ''}`}
+                    >
+                      <div className="checker-tile-top">
+                        <span
+                          className={`checker-seq-badge ${
+                            item.isSeed ? 'is-seed' : isRejected ? 'is-rejected' : ''
+                          }`}
+                        >
+                          {formatNumberLabel(item)}
+                        </span>
+                        {item.speaker && (
+                          <span className="checker-speaker-pill">
+                            <User size={11} aria-hidden="true" /> {item.speaker}
+                          </span>
+                        )}
+                        {isAnchor && (
+                          <span className="starter-pill">ล่าสุด</span>
+                        )}
+                        {(!item.isSeed || isRejected) && (
                           <span className={`checker-status-badge ${badgeClass}`}>
                             {checkerStatusLabel(item)}
                           </span>
-                        </div>
+                        )}
+                      </div>
 
+                      <div className="checker-tile-main">
+                        <strong className="checker-tile-word">{item.text}</strong>
                         {item.syllables && (
                           <div className="checker-row-syllables">
-                            {item.syllables.map((s, idx) => {
+                            {item.syllables.map((s, sIdx) => {
                               const isRepeated =
                                 item.duplicateKind === 'syllable' &&
                                 item.repeated.includes(s);
                               return (
                                 <span
-                                  key={idx}
+                                  key={sIdx}
                                   className={isRepeated ? 'is-repeated' : undefined}
                                 >
                                   {s}
@@ -1266,24 +1312,23 @@ export function CheckerBoard() {
                             })}
                           </div>
                         )}
+                      </div>
 
-                        {isRejected && (
-                          <p className="checker-reject-detail">
-                            {describeCheckerRejection(item)} ·{' '}
-                            <span>ไม่นับเข้าสายคำ</span>
+                      {isRejected && (
+                        <p className="checker-reject-detail">
+                          {describeCheckerRejection(item)}
+                        </p>
+                      )}
+
+                      {!isRejected &&
+                        item.status === 'review' &&
+                        item.analysis?.reason && (
+                          <p className="checker-note-detail">
+                            {item.analysis.reason}
                           </p>
                         )}
 
-                        {!isRejected &&
-                          item.status === 'review' &&
-                          item.analysis?.reason && (
-                            <p className="checker-note-detail">
-                              {item.analysis.reason}
-                            </p>
-                          )}
-                      </div>
-
-                      <div className="checker-row-actions">
+                      <div className="checker-tile-actions">
                         {(isRejected ||
                           item.status === 'review' ||
                           item.status === 'error' ||
@@ -1293,7 +1338,7 @@ export function CheckerBoard() {
                             className="text-button"
                             onClick={() => handleOverride(item.id)}
                           >
-                            <Check size={15} aria-hidden="true" /> อนุโลม
+                            <Check size={14} aria-hidden="true" /> อนุโลม
                           </button>
                         )}
                         <button
@@ -1304,7 +1349,7 @@ export function CheckerBoard() {
                             isEditing ? setEditingId(null) : startEdit(item)
                           }
                         >
-                          <Pencil size={15} aria-hidden="true" /> แก้
+                          <Pencil size={14} aria-hidden="true" /> แก้
                         </button>
                         <button
                           type="button"
@@ -1312,62 +1357,39 @@ export function CheckerBoard() {
                           aria-label={`ลบคำ ${item.text}`}
                           onClick={() => handleRemove(item.id)}
                         >
-                          <Trash2 size={15} aria-hidden="true" /> ลบ
+                          <Trash2 size={14} aria-hidden="true" /> ลบ
                         </button>
                       </div>
                     </div>
 
-                    {isEditing && (
-                      <form
-                        className="checker-edit-form"
-                        onSubmit={(e) => void saveEdit(e, item)}
-                      >
-                        <div className="checker-edit-grid">
-                          <label className="field-label">
-                            คำศัพท์
-                            <input
-                              value={editWordDraft}
-                              onChange={(e) => setEditWordDraft(e.target.value)}
-                              maxLength={200}
-                              required
-                            />
-                          </label>
-                          <label className="field-label">
-                            ผู้พูด (ไม่บังคับ)
-                            <input
-                              value={editSpeakerDraft}
-                              onChange={(e) => setEditSpeakerDraft(e.target.value)}
-                              maxLength={20}
-                              placeholder="เว้นว่างได้"
-                            />
-                          </label>
-                          <label className="field-label">
-                            แบ่งพยางค์เองคั่นด้วย / (ไม่บังคับ)
-                            <input
-                              value={editSyllablesDraft}
-                              onChange={(e) => setEditSyllablesDraft(e.target.value)}
-                              maxLength={400}
-                              placeholder="เช่น ทะ / เล"
-                            />
-                          </label>
-                        </div>
-                        <div className="checker-edit-actions">
-                          <button type="submit" className="button primary small-button">
-                            บันทึกการแก้
-                          </button>
-                          <button
-                            type="button"
-                            className="button subtle small-button"
-                            onClick={() => setEditingId(null)}
-                          >
-                            ยกเลิก
-                          </button>
-                        </div>
-                      </form>
+                    {showConnector && (
+                      <span className="checker-tile-connector" aria-hidden="true">
+                        {newestFirst ? (
+                          <ArrowLeft size={16} />
+                        ) : (
+                          <ArrowRight size={16} />
+                        )}
+                      </span>
                     )}
                   </li>
                 );
               })}
+
+              {anchor && !newestFirst && filterMode !== 'rejected' && (
+                <li className="checker-tile-unit checker-next-unit">
+                  <span className="checker-tile-connector" aria-hidden="true">
+                    <ArrowRight size={16} />
+                  </span>
+                  <button
+                    type="button"
+                    className="checker-next-slot"
+                    onClick={() => wordInputRef.current?.focus()}
+                  >
+                    <Plus size={18} aria-hidden="true" />
+                    <span>ต่อจาก “{anchor.text}”</span>
+                  </button>
+                </li>
+              )}
             </ol>
           )}
         </section>
