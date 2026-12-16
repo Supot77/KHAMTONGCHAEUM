@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createSqlStore} from '../lib/sql-store.ts';
 import {RoomService} from '../lib/rooms.ts';
-import {createGame,startRound,submitWord,applyAnalyses,finishRound,advanceContinuation,rollback,publicGame,needsAnalysis} from '../lib/game.ts';
+import {createGame,startRound,submitWord,applyAnalyses,finishRound,advanceContinuation,rollback,publicGame,needsAnalysis,setHashSalt,wordHash} from '../lib/game.ts';
 import {verificationLabel} from '../lib/verification-label.ts';
 const noun=syllables=>({syllables,category:'noun',nounType:'common',reason:'คำนาม',suggestions:[],titleContext:''});
 const seed={text:'ทะเล',syllables:['ทะ','เล']};
@@ -77,4 +77,47 @@ for(const mode of ['shared','online'])test(`${mode}: selected set count survives
 
 test('create API rejects unsupported set settings instead of silently changing them',async()=>{
  const f=await fixture('shared',5);await assert.rejects(()=>f.command(0,'create',{mode:'shared',names:['หนึ่ง','สอง'],setsPerRound:4}),/3 หรือ 5/);f.db.close();
+});
+
+test('Thai decomposed sara-am, zero-width chars, and English case are normalized for duplicates and hashes',()=>{
+ const g=game();
+ send(g,'น้ำ',['น้ำ']);
+ send(g,'Apple',['แอป','เปิ้ล']);
+ const zw=send(g,'น\u200B\u0E4D\u0E49\u0E32');
+ assert.equal(g.result.reason,'duplicate');assert.equal(g.events[0].duplicateKind,'word');assert.equal(g.events[0].previous,'น้ำ');
+ const g2=game();send(g2,'Apple',['แอป','เปิ้ล']);send(g2,'แมว',['แมว']);
+ send(g2,'apple');
+ assert.equal(g2.result.reason,'duplicate');assert.equal(g2.events[0].duplicateKind,'word');
+ const view=publicGame(g,0,g.hostId,1200);
+ const salt=setHashSalt(view);
+ assert.ok(view.usedWordHashes.includes(wordHash(salt,'น้ำ')));
+ assert.ok(view.usedWordHashes.includes(wordHash(salt,'apple')));
+ assert.equal(JSON.stringify(view.usedWordHashes).includes('น้ำ'),false);
+ assert.equal(JSON.stringify(view.usedWordHashes).includes('Apple'),false);
+});
+
+test('fail-fast duplicate detection in submitCommand skips dictionary/BKTree/model queries',async()=>{
+ const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../database/schema.sql',import.meta.url),'utf8'));
+ const store=createSqlStore(async(q,p)=>db.prepare(q).all(...p),()=>1000);
+ await store.saveAnalyses('old',{'ทะเล':noun(['ทะ','เล']),'เหล็ก':noun(['เหล็ก']),'แมว':noun(['แมว'])});
+ store.randomNoun=async()=>({text:'ทะเล',analysis:noun(['ทะ','เล'])});
+ let dictLookups=0,nounScans=0;
+ const origAnalyses=store.analyses.bind(store);
+ store.analyses=async(m,ws)=>{dictLookups++;return origAnalyses(m,ws);};
+ store.nounWords=async()=>{nounScans++;return ['ทะเล','เหล็ก','แมว'];};
+ const service=new RoomService(store,{configured:false,model:'unused',analyze:async()=>{throw new Error('must not call model');}},()=>1000);
+ const token=crypto.randomUUID()+crypto.randomUUID();
+ const cmd=(action,extra={})=>service.command({code,token,action,commandId:crypto.randomUUID(),...extra});
+ const created=await service.command({action:'create',token,commandId:crypto.randomUUID(),mode:'shared',names:['คน0','คน1','คน2'],setsPerRound:3,seconds:0});
+ const code=created.code;
+ let state=await cmd('start');
+ state=await cmd('submit',{text:'เหล็ก',turn:state.turnNumber});
+ state=await cmd('submit',{text:'แมว',turn:state.turnNumber});
+ const lookupsBefore=dictLookups;
+ state=await cmd('submit',{text:'เหล็ก',turn:state.turnNumber});
+ assert.equal(state.result.reason,'duplicate');
+ assert.equal(state.events[0].duplicateKind,'word');
+ assert.equal(dictLookups,lookupsBefore);
+ assert.equal(nounScans,0);
+ db.close();
 });

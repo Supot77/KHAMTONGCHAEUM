@@ -2,8 +2,28 @@ import { validateSpellingExplanation, validateWord } from './game.ts';
 import { AiError } from './gemini.ts';
 import type { LanguageProvider } from './gemini.ts';
 import type { RoomStore } from './rooms.ts';
-import { validateAnalysis } from './word-analysis.ts';
+import { isSpellingPrompt, validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
+
+function compactAnalysisForClient(analysis: WordAnalysis): WordAnalysis {
+  const needsReason = analysis.category !== 'noun' || isSpellingPrompt(analysis);
+  return {
+    ...analysis,
+    reason: needsReason ? analysis.reason : 'คำนาม',
+    titleContext: '',
+  };
+}
+
+function compactAnalysesForClient(
+  entries: Record<string, WordAnalysis>
+): Record<string, WordAnalysis> {
+  return Object.fromEntries(
+    Object.entries(entries).map(([word, analysis]) => [
+      word,
+      compactAnalysisForClient(analysis),
+    ])
+  );
+}
 
 export type CheckerRequest = {
   action?: unknown;
@@ -45,7 +65,10 @@ export async function checkerCommand(
       );
     }
     return {
-      word: noun,
+      word: {
+        text: noun.text,
+        analysis: compactAnalysisForClient(noun.analysis),
+      },
       configured: provider.configured,
       model: provider.model,
     };
@@ -55,7 +78,7 @@ export async function checkerCommand(
     const words = parseWordList(input.words, 20);
     const analyses = await store.analyses(provider.model, words);
     return {
-      analyses,
+      analyses: compactAnalysesForClient(analyses),
       configured: provider.configured,
       model: provider.model,
     };
@@ -68,7 +91,7 @@ export async function checkerCommand(
 
     if (!missing.length) {
       return {
-        analyses: entries,
+        analyses: compactAnalysesForClient(entries),
         unresolved: [] as string[],
         error: null as string | null,
         retryAfter: 0,
@@ -79,7 +102,7 @@ export async function checkerCommand(
 
     if (!provider.configured) {
       return {
-        analyses: entries,
+        analyses: compactAnalysesForClient(entries),
         unresolved: missing,
         error: 'ยังไม่ได้ตั้งค่า Gemini API Key ที่เซิร์ฟเวอร์ — ตรวจคำที่มีในฐานคำให้แล้ว',
         retryAfter: 60000,
@@ -101,7 +124,7 @@ export async function checkerCommand(
       Object.assign(entries, await store.analyses(provider.model, words));
       const unresolved = words.filter((w) => !Object.hasOwn(entries, w));
       return {
-        analyses: entries,
+        analyses: compactAnalysesForClient(entries),
         unresolved,
         error: unresolved.length
           ? `รับผลคำที่ผ่านแล้ว ยังรอตรวจอีก ${unresolved.length} คำ`
@@ -117,7 +140,7 @@ export async function checkerCommand(
         error instanceof Error ? error.message : 'ตรวจคำไม่ได้ชั่วคราว';
       const retryAfter = error instanceof AiError ? error.retryAfter : 30000;
       return {
-        analyses: entries,
+        analyses: compactAnalysesForClient(entries),
         unresolved,
         error: message,
         retryAfter,

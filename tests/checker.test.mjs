@@ -322,3 +322,28 @@ test('checkerCommand handles seed, lookup, analyze with dictionary reuse, and ex
   });
   assert.equal(cachedAfterExplain.analyses['กะเพา']?.category, 'noun');
 });
+
+test('checkerCommand omits detailed noun meaning/titleContext from client responses while keeping rejection reasons', async () => {
+  const store = createMemoryStore();
+  await store.saveAnalyses('model', {
+    ทะเล: {
+      syllables: ['ทะ', 'เล'],
+      category: 'noun',
+      nounType: 'song',
+      reason: 'ความหมายยาวของเพลงทะเล',
+      suggestions: [],
+      titleContext: 'ชื่อเพลงหรือบริบทผลงานยาว',
+    },
+    วิ่ง: verb(['วิ่ง']),
+  });
+
+  const res = await checkerCommand(
+    store,
+    { configured: false, model: 'unused', analyze: async () => ({}), reviewAnalysis: async () => { throw new Error('unused'); } },
+    { action: 'lookup', words: ['ทะเล', 'วิ่ง'] }
+  );
+  assert.equal(res.analyses['ทะเล'].category, 'noun');
+  assert.equal(res.analyses['ทะเล'].reason, 'คำนาม');
+  assert.equal(res.analyses['ทะเล'].titleContext, '');
+  assert.equal(res.analyses['วิ่ง'].reason, 'คำกริยา');
+});

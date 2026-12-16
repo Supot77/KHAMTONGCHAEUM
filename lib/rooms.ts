@@ -4,7 +4,7 @@ import { RoomUnavailableError } from './room-lifecycle.ts';
 import { advanceChallenge,openChallenge,debate,readyToVote,castVote } from './challenge.ts';
 import { validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
-import { createGame, finishRound, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, assertSpellingPromptWord, confirmSpellingWord, validateSpellingExplanation, evaluateWords, resolveManually, appealReset } from './game.ts';
+import { createGame, finishRound, findChainDuplicate, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, assertSpellingPromptWord, confirmSpellingWord, validateSpellingExplanation, evaluateWords, resolveManually, appealReset, SUBMISSION_GRACE_MS } from './game.ts';
 import { playerName } from './player-name.ts';
 import { activeIds, playingIds, nextActiveIndex } from './competition.ts';
 import type { Game } from './game.ts';
@@ -352,12 +352,24 @@ export class RoomService {
   }
   async submitCommand(code:string,hash:string,command:Command){
     const id=command.commandId!,text=validateWord(command.text),turn=Number(command.turn),receivedAt=this.clock();
+    let fastDuplicate=false;
     const claimed=await this.mutate(code,game=>{
       const player=game.players.find(p=>p.tokenHash===hash);if(!player)throw new Error('คุณไม่ได้อยู่ในห้องนี้');
-      if(!game.processed.includes(id))reserveSubmission(game,player.id,text,turn,id,receivedAt);
+      if(game.processed.includes(id))return player.id;
+      expireSubmission(game,receivedAt);
+      if(!game.submission&&findChainDuplicate(game,text)){
+        submitWord(game,player.id,text,receivedAt,turn,SUBMISSION_GRACE_MS);
+        game.processed=[...game.processed,id].slice(-300);
+        fastDuplicate=true;
+        return player.id;
+      }
+      reserveSubmission(game,player.id,text,turn,id,receivedAt);
       return player.id;
     });
-    if(claimed.game.processed.includes(id))return publicGame(claimed.game,claimed.revision,claimed.value,this.clock());
+    if(fastDuplicate||claimed.game.processed.includes(id)){
+      if(fastDuplicate&&!await this.store.touch(code,this.clock()))throw new RoomUnavailableError();
+      return publicGame(claimed.game,claimed.revision,claimed.value,this.clock());
+    }
     const reservationUntil=claimed.game.submission!.until;
     try{
       let cached=claimed.game.manual?undefined:(await this.store.analyses(this.provider.model,[text]))[text];

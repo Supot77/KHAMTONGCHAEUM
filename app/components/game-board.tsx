@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -33,6 +33,7 @@ import { describeElimination } from '@/lib/elimination-reason';
 import { RoundReview } from './round-review';
 import { ContinuationCountdown } from './continuation-countdown';
 import { playerName } from '@/lib/player-name';
+import { duplicateKey, setHashSalt, wordHash } from '@/lib/game';
 import type { PublicGame } from '@/lib/game';
 
 type Props = {
@@ -70,6 +71,7 @@ export function GameBoard({
     turn: number;
     remainingMs: number | null;
   } | null>(null);
+  const [armedDuplicateKey, setArmedDuplicateKey] = useState('');
 
   const submitLock = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -126,6 +128,15 @@ export function GameBoard({
     !isHostPaused &&
     isTurn &&
     (remaining === null || remaining > 0);
+  const hashSalt = setHashSalt(game);
+  const usedHashSet = useMemo(
+    () => new Set(game.usedWordHashes ?? []),
+    [game.usedWordHashes]
+  );
+  const typedNormalized = text.trim() ? duplicateKey(text) : '';
+  const typedIsDuplicate = Boolean(
+    canType && typedNormalized && usedHashSet.has(wordHash(hashSalt, text))
+  );
   const reset = game.events.at(-1);
   const showReset = reset && noticeDismissed !== reset.id;
   const spellingPrompts =
@@ -150,7 +161,13 @@ export function GameBoard({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!canType || busy || submitLock.current || !text.trim()) return;
+    if (typedIsDuplicate && armedDuplicateKey !== typedNormalized) {
+      setArmedDuplicateKey(typedNormalized);
+      input.current?.focus();
+      return;
+    }
     submitLock.current = true;
+    setArmedDuplicateKey('');
     setSubmitting({
       turn: game.turnNumber,
       remainingMs:
@@ -199,7 +216,12 @@ export function GameBoard({
 
   useEffect(() => {
     setText('');
+    setArmedDuplicateKey('');
   }, [game.roundId]);
+
+  useEffect(() => {
+    setArmedDuplicateKey('');
+  }, [game.turnNumber]);
 
   useEffect(() => {
     if (game.status === 'playing' && isTurn && !debating) {
@@ -1276,7 +1298,10 @@ export function GameBoard({
                 maxLength={200}
                 disabled={!canType || busy}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setArmedDuplicateKey('');
+                }}
               />
               <button
                 className="button primary"
@@ -1292,6 +1317,17 @@ export function GameBoard({
                 )}
               </button>
             </form>
+
+            {typedIsDuplicate && (
+              <div className="inline-error" role="status">
+                <AlertCircle size={18} aria-hidden="true" />
+                <span>
+                  {armedDuplicateKey === typedNormalized
+                    ? 'คำนี้ซ้ำกับคำในเซ็ตแล้ว — กดส่งอีกครั้งเพื่อยืนยันส่ง (ตกรอบ) หรือเปลี่ยนคำใหม่'
+                    : 'คำนี้ซ้ำกับคำที่ใช้แล้วในเซ็ตนี้'}
+                </span>
+              </div>
+            )}
 
             <div className="input-footnote">
               <span>{sending ? 'พักเวลาไว้ รอรับคำ…' : ''}</span>

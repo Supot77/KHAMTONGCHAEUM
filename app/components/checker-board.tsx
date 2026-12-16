@@ -160,6 +160,8 @@ export function CheckerBoard() {
   const analyzingRef = useRef(false);
   const manualModeRef = useRef(state.manualMode);
   manualModeRef.current = state.manualMode;
+  const itemsRef = useRef(state.items);
+  itemsRef.current = state.items;
 
   const refreshProvider = useCallback(async () => {
     try {
@@ -425,17 +427,18 @@ export function CheckerBoard() {
 
     let addedItemId = '';
     let addedWord = '';
+    let isImmediateDuplicate = false;
     try {
-      setState((prev) => {
-        const { item, evaluation: nextEval } = appendCheckerWord(prev.items, {
-          text: submittedText,
-          speaker: submittedSpeaker,
-          manualMode: prev.manualMode,
-        });
-        addedItemId = item.id;
-        addedWord = item.text;
-        return { ...prev, items: nextEval.items };
+      const { item, evaluation: nextEval } = appendCheckerWord(itemsRef.current, {
+        text: submittedText,
+        speaker: submittedSpeaker,
+        manualMode: manualModeRef.current,
       });
+      addedItemId = item.id;
+      addedWord = item.text;
+      isImmediateDuplicate = item.status === 'duplicate';
+      itemsRef.current = nextEval.items;
+      setState((prev) => ({ ...prev, items: nextEval.items }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'คำไม่ถูกต้อง');
       return;
@@ -454,8 +457,8 @@ export function CheckerBoard() {
       }
     }
 
-    // Fast dictionary lookup for instant feedback when cached.
-    if (!manualModeRef.current && addedWord) {
+    // Fast dictionary lookup for instant feedback when cached (skip for immediate duplicates).
+    if (!manualModeRef.current && addedWord && !isImmediateDuplicate) {
       try {
         const res = await checkerRequest(
           { action: 'lookup', words: [addedWord] },
