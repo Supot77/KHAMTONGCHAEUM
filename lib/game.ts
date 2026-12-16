@@ -39,17 +39,6 @@ export function normalize(text:string) {
     .trim();
 }
 export function duplicateKey(text:string):string { return normalize(text).replace(/\s+/g,' ').toLowerCase(); }
-export function setHashSalt(game:Pick<Game,'code'|'competition'>):string { return `${game.code}:${game.competition?.round??1}:${game.competition?.set??1}`; }
-export function wordHash(salt:string,text:string):string {
-  const input=`${salt}:${duplicateKey(text)}`;
-  let h1=0x811c9dc5,h2=0x811c9dc5^0x9e3779b9;
-  for(let i=0;i<input.length;i++){
-    const c=input.charCodeAt(i);
-    h1^=c;h1=Math.imul(h1,0x01000193);
-    h2^=c+((i+1)&0xff);h2=Math.imul(h2,0x01000193);
-  }
-  return `${(h1>>>0).toString(16).padStart(8,'0')}${(h2>>>0).toString(16).padStart(8,'0')}`;
-}
 export function findChainDuplicate(game:Game,text:string):Word|undefined {
   const key=duplicateKey(text);
   for(const w of game.carriedWords??[])if(duplicateKey(w.text)===key)return w;
@@ -391,16 +380,7 @@ export function publicGame(game:Game,revision:number,youId:string,now=Date.now()
   const spellingPrompts=reviewPool.filter(isWordSpellingPrompt).map(w=>({id:w.id,text:w.text,playerId:w.playerId!,playNumber:w.playNumber??0,reason:w.analysis?.reason??'',suggestions:w.analysis!.suggestions.filter(s=>normalize(s)!==normalize(w.text)),syllables:w.syllables}));
   const uncertainWords=reviewPool.filter(w=>!isWordSpellingPrompt(w)).map(w=>({id:w.id,text:w.text,playerId:w.playerId!,playNumber:w.playNumber??0,reason:w.analysis?.reason??'',suggestions:w.analysis?.suggestions??[],syllables:w.syllables}));
   const pendingWords=['playing','ended'].includes(game.status)?(game.status==='ended'?roundWords(game):game.chain).filter(w=>w.playerId&&!w.manual&&w.check!=='valid').map(w=>({id:w.id,text:w.text,playerId:w.playerId!,check:w.check,languageStatus:w.languageStatus??'queued'})):[];
-  const salt=setHashSalt(game);
-  const seenHashes=new Set<string>();
-  const usedWordHashes:string[]=[];
-  if(['playing','ended'].includes(game.status)&&!game.competition?.setComplete){
-    for(const w of [...(carriedWords??[]),...game.chain]){
-      const h=wordHash(salt,w.text);
-      if(!seenHashes.has(h)){seenHashes.add(h);usedWordHashes.push(h);}
-    }
-  }
-  return {...safe,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:game.startCountdown?[]:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],usedWordHashes,spellingPrompts,uncertainWords,pendingWords,wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
+  return {...safe,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:game.startCountdown?[]:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],spellingPrompts,uncertainWords,pendingWords,wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
 }
 export type PublicGame = ReturnType<typeof publicGame>;
 
