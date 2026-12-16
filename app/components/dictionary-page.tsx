@@ -221,7 +221,7 @@ export function DictionaryPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             maxLength={200}
-            placeholder="พิมพ์คำที่อยากค้นหา เช่น มหาสมุทร"
+            placeholder="ค้นหาคำศัพท์ เช่น ทะเล"
           />
           <button type="submit" className="button primary" disabled={loading}>
             {loading ? (

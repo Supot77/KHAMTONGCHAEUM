@@ -15,20 +15,22 @@ export function ContinuationCountdown({
   if (!start && !next) return null;
 
   const name = (id: string) => playerName(game, id);
+  const starterId = start ? start.starterId : next!.starterId;
+  const isYouStarter = Boolean(game.mode === 'online' && starterId === game.youId);
 
   if (start) {
     const seconds = Math.max(0, Math.ceil((start.at - now) / 1000));
     return (
       <div className="continuation-backdrop">
         <section
-          className="continuation-card"
+          className={`continuation-card is-start ${isYouStarter ? 'is-you-starter' : ''}`}
           role="status"
           aria-live="polite"
           aria-atomic="true"
         >
-          <h2>
+          <p className="continuation-ready">
             เริ่มเซ็ต {game.competition?.set ?? 1}/{game.setsPerRound ?? 5}
-          </h2>
+          </p>
           <div
             key={seconds}
             className="continuation-number"
@@ -37,8 +39,14 @@ export function ContinuationCountdown({
             {seconds || 'เริ่ม'}
           </div>
           <p className="continuation-starter">
-            {game.randomStarter ? 'สุ่มได้ ' : 'เริ่มที่ '}
-            <strong>{name(start.starterId)}</strong>
+            {isYouStarter ? (
+              <span className="continuation-you-badge">เตรียมตัว! เริ่มที่คุณคนแรก</span>
+            ) : (
+              <>
+                {game.randomStarter ? 'สุ่มได้ ' : 'เริ่มที่ '}
+                <strong>{name(start.starterId)}</strong>
+              </>
+            )}
           </p>
           <small>
             {game.players.filter((p) => p.active).length} คน ·{' '}
@@ -51,23 +59,28 @@ export function ContinuationCountdown({
 
   const seconds = Math.max(0, Math.ceil((next!.at - now) / 1000));
   const reason = describeElimination(game);
+  const isYouOut = Boolean(game.mode === 'online' && next!.loserId === game.youId);
 
   return (
     <div className="continuation-backdrop">
       <section
-        className="continuation-card"
+        className={`continuation-card is-elimination ${isYouOut ? 'is-you-out' : ''}`}
         role="status"
         aria-live="polite"
         aria-atomic="true"
       >
-        <p className="continuation-out">{name(next!.loserId)} ตกรอบจากเซ็ตนี้</p>
+        <p className="continuation-out">
+          {isYouOut
+            ? 'คุณตกรอบจากเซ็ตนี้แล้ว!'
+            : `${name(next!.loserId)} ตกรอบจากเซ็ตนี้`}
+        </p>
         {reason && (
           <div className="continuation-reason">
             <strong>{reason.title}</strong>
             {reason.detail && <p>{reason.detail}</p>}
           </div>
         )}
-        <h2>คนที่เหลือ เตรียมเชื่อมต่อ</h2>
+        <h2>{isYouOut ? 'เพื่อนที่เหลือเล่นต่อ' : 'คนที่เหลือ เตรียมเชื่อมต่อ'}</h2>
         <div
           key={seconds}
           className="continuation-number"
@@ -76,7 +89,13 @@ export function ContinuationCountdown({
           {seconds || 'เริ่ม'}
         </div>
         <p className="continuation-starter">
-          เริ่มที่ <strong>{name(next!.starterId)}</strong>
+          {isYouStarter ? (
+            <span className="continuation-you-badge">เตรียมตัว! ตาถัดไปถึงคุณ</span>
+          ) : (
+            <>
+              เริ่มต่อที่ <strong>{name(next!.starterId)}</strong>
+            </>
+          )}
         </p>
         <p className="continuation-word">
           ต่อจาก <b>“{next!.word}”</b>

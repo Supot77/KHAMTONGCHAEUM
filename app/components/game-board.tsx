@@ -25,6 +25,12 @@ import {
   PauseCircle,
   Crown,
   Medal,
+  Skull,
+  Zap,
+  Flag,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import { ChallengePanel } from './challenge-panel';
 import { SpellingPromptDialog } from './spelling-prompt-dialog';
@@ -34,7 +40,29 @@ import { RoundReview } from './round-review';
 import { ContinuationCountdown } from './continuation-countdown';
 import { playerName } from '@/lib/player-name';
 import { duplicateKey, setHashSalt, wordHash } from '@/lib/game';
+import {
+  playSoundCue,
+  primeSoundCues,
+  readSoundEnabled,
+  triggerHaptic,
+  writeSoundEnabled,
+} from '@/lib/sound-cues';
 import type { PublicGame } from '@/lib/game';
+
+type EventTone = 'turn' | 'danger' | 'warn' | 'success';
+type EventToast = { id: string; tone: EventTone; title: string; detail?: string };
+type BoardSnapshot = {
+  code: string;
+  status: PublicGame['status'];
+  turnNumber: number;
+  canType: boolean;
+  challengeKey: string;
+  resultKey: string;
+  setComplete: boolean;
+  pausedIds: string[];
+  spellingCount: number;
+  appealedCount: number;
+};
 
 type Props = {
   game: PublicGame;
@@ -72,10 +100,32 @@ export function GameBoard({
     remainingMs: number | null;
   } | null>(null);
   const [armedDuplicateKey, setArmedDuplicateKey] = useState('');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [toast, setToast] = useState<EventToast | null>(null);
+  const [flashEvent, setFlashEvent] = useState<EventTone | null>(null);
 
   const submitLock = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const serverOffset = useRef(0);
+  const prevSnapshot = useRef<BoardSnapshot | null>(null);
+  const lastUrgentTick = useRef('');
+  const soundEnabledRef = useRef(true);
+
+  useEffect(() => {
+    primeSoundCues();
+    const pref = readSoundEnabled();
+    soundEnabledRef.current = pref;
+    setSoundEnabled(pref);
+  }, []);
+
+  function toggleSound() {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      soundEnabledRef.current = next;
+      writeSoundEnabled(next);
+      return next;
+    });
+  }
 
   useEffect(() => {
     serverOffset.current = game.serverNow - Date.now();
@@ -208,6 +258,28 @@ export function GameBoard({
   const roundComplete = Boolean(
     game.competition?.setComplete && game.competition.set === totalSets
   );
+  const youPlayer = game.players.find((p) => p.id === game.youId);
+  const isYouOut = Boolean(
+    share && youPlayer && !youPlayer.active && game.status === 'playing'
+  );
+  const isYourOnlineTurn = Boolean(
+    share && canType
+  );
+  const isWaitingOthers = Boolean(
+    share &&
+      game.status === 'playing' &&
+      !debating &&
+      !isHostPaused &&
+      !isYouOut &&
+      !isTurn
+  );
+  const urgentTurn = Boolean(
+    game.status === 'playing' &&
+      !sending &&
+      !debating &&
+      remaining !== null &&
+      remaining <= 5
+  );
   const roundWinners = roundComplete
     ? game.players.filter(
         (p) => p.roundScore === Math.max(...game.players.map((x) => x.roundScore))
@@ -228,6 +300,246 @@ export function GameBoard({
       input.current?.focus();
     }
   }, [game.status, game.turnNumber, isTurn, debating]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3800);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!flashEvent) return;
+    const timer = setTimeout(() => setFlashEvent(null), 520);
+    return () => clearTimeout(timer);
+  }, [flashEvent]);
+
+  useEffect(() => {
+    if (
+      game.status !== 'playing' ||
+      !canType ||
+      remaining === null ||
+      remaining < 1 ||
+      remaining > 3
+    ) {
+      lastUrgentTick.current = '';
+      return;
+    }
+    const tickKey = `${game.roundId}:${game.turnNumber}:${remaining}`;
+    if (lastUrgentTick.current === tickKey) return;
+    lastUrgentTick.current = tickKey;
+    playSoundCue('urgent_tick', soundEnabled);
+    triggerHaptic(18);
+  }, [game.status, game.roundId, game.turnNumber, canType, remaining, soundEnabled]);
+
+  useEffect(() => {
+    const baseTitle = 'คำต้องเชื่อม · เกมต่อคำภาษาไทยที่ไม่ให้พยางค์ซ้ำ';
+    if (typeof document === 'undefined') return;
+    if (game.status !== 'playing') {
+      document.title = baseTitle;
+    } else if (debating) {
+      document.title = '[ชาเลนจ์!] คำต้องเชื่อม';
+    } else if (isYourOnlineTurn) {
+      document.title = urgentTurn
+        ? '[รีบพิมพ์!] ถึงตาคุณ · คำต้องเชื่อม'
+        : '[ถึงตาคุณ!] คำต้องเชื่อม';
+    } else if (isYouOut) {
+      document.title = '[ตกรอบ] คำต้องเชื่อม';
+    } else {
+      document.title = baseTitle;
+    }
+    return () => {
+      document.title = baseTitle;
+    };
+  }, [game.status, debating, isYourOnlineTurn, urgentTurn, isYouOut]);
+
+  useEffect(() => {
+    const challengeKey = game.challenge
+      ? `${game.challenge.id}:${game.challenge.phase}`
+      : '';
+    const resultKey = game.result
+      ? `${game.result.loserId}:${game.result.reason}:${game.result.at}`
+      : '';
+    const pausedIds = game.pausedIds ?? [];
+    const setComplete = Boolean(game.competition?.setComplete);
+    const appealedCount = game.events.filter((e) => e.appealed).length;
+    const snap: BoardSnapshot = {
+      code: game.code,
+      status: game.status,
+      turnNumber: game.turnNumber,
+      canType,
+      challengeKey,
+      resultKey,
+      setComplete,
+      pausedIds,
+      spellingCount: ownedSpellingPrompts.length,
+      appealedCount,
+    };
+
+    const prev = prevSnapshot.current;
+    prevSnapshot.current = snap;
+    if (!prev || prev.code !== game.code) return;
+
+    const triggerToast = (
+      tone: EventTone,
+      title: string,
+      detail?: string,
+      cue?: Parameters<typeof playSoundCue>[0],
+      haptic?: number | number[]
+    ) => {
+      setToast({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        tone,
+        title,
+        detail,
+      });
+      setFlashEvent(tone);
+      if (cue) playSoundCue(cue, soundEnabledRef.current);
+      if (haptic) triggerHaptic(haptic);
+    };
+
+    if (!prev.setComplete && setComplete && game.competition?.winnerId) {
+      const winner = playerName(game, game.competition.winnerId);
+      const isSelfWinner = share && game.competition.winnerId === game.youId;
+      const reason = describeElimination(game);
+      const shortReason = reason?.title.replace(/^สาเหตุ:\s*/, '');
+      triggerToast(
+        'success',
+        isSelfWinner
+          ? `คุณชนะเซ็ตที่ ${game.competition.set ?? 1}!`
+          : `${winner} ชนะเซ็ตที่ ${game.competition.set ?? 1}!`,
+        game.result
+          ? `${playerName(game, game.result.loserId)} ตกรอบ${shortReason ? ` · ${shortReason}` : ''}`
+          : undefined,
+        'victory',
+        [30, 50, 80]
+      );
+      return;
+    }
+
+    if (resultKey && resultKey !== prev.resultKey && game.result) {
+      const loser = playerName(game, game.result.loserId);
+      const isSelfLoser = share && game.result.loserId === game.youId;
+      const reason = describeElimination(game);
+      const shortReason = reason?.title.replace(/^สาเหตุ:\s*/, '');
+      triggerToast(
+        'danger',
+        isSelfLoser ? 'คุณตกรอบเซ็ตนี้!' : `${loser} ตกรอบ!`,
+        shortReason ?? undefined,
+        'elimination',
+        [90, 40, 90]
+      );
+      return;
+    }
+
+    if (challengeKey && challengeKey !== prev.challengeKey && game.challenge) {
+      if (game.challenge.phase === 'owner') {
+        triggerToast(
+          'warn',
+          'เปิดโหมดชาเลนจ์!',
+          `${playerName(game, game.challenge.challengerId)} ท้วง “${game.challenge.word}”`,
+          'challenge',
+          [35, 35, 35]
+        );
+        return;
+      }
+      if (game.challenge.phase === 'vote') {
+        triggerToast(
+          'warn',
+          'ถึงช่วงโหวตชาเลนจ์แล้ว!',
+          `ตัดสิน “${game.challenge.previous} → ${game.challenge.word}”`,
+          'challenge',
+          [35, 35]
+        );
+        return;
+      }
+    }
+
+    if (appealedCount > prev.appealedCount) {
+      const appealed = game.events.at(-1);
+      triggerToast(
+        'success',
+        'รับรองคำย้อนหลังแล้ว',
+        appealed?.word ? `คำว่า “${appealed.word}” กลับเข้าสาย` : undefined,
+        'notice'
+      );
+      return;
+    }
+
+    if (ownedSpellingPrompts.length > prev.spellingCount) {
+      triggerToast(
+        'warn',
+        'รอยืนยันตัวสะกด',
+        'โมเดลถามเจ้าของคำว่าเขียนถูกหรือไม่',
+        'notice',
+        30
+      );
+      return;
+    }
+
+    const newlyPaused = pausedIds.find((id) => !prev.pausedIds.includes(id));
+    if (newlyPaused && game.status === 'playing') {
+      triggerToast(
+        'warn',
+        `${playerName(game, newlyPaused)} พักตรวจคำ`,
+        share ? 'ผู้เล่นอื่นยังต่อคำได้ตามปกติ' : 'หยุดเวลาทั้งวงชั่วคราว',
+        'notice'
+      );
+      return;
+    }
+
+    const newlyResumed = prev.pausedIds.find((id) => !pausedIds.includes(id));
+    if (newlyResumed && game.status === 'playing') {
+      triggerToast(
+        'success',
+        `${playerName(game, newlyResumed)} กลับเข้าเกมแล้ว`,
+        undefined,
+        'notice'
+      );
+      return;
+    }
+
+    if (share && canType && !prev.canType && game.status === 'playing') {
+      triggerToast(
+        'turn',
+        'ถึงตาคุณแล้ว!',
+        last?.text ? `ต่อจากคำว่า “${last.text}”` : undefined,
+        'your_turn',
+        [35, 45, 55]
+      );
+      return;
+    }
+
+    if (
+      !share &&
+      canType &&
+      (!prev.canType || prev.turnNumber !== game.turnNumber) &&
+      current?.name &&
+      game.status === 'playing'
+    ) {
+      triggerToast(
+        'turn',
+        `ถึงตา ${current.name}`,
+        last?.text ? `ต่อจากคำว่า “${last.text}”` : undefined,
+        'shared_turn'
+      );
+    }
+  }, [
+    game.code,
+    game.status,
+    game.turnNumber,
+    game.challenge,
+    game.result,
+    game.competition,
+    game.pausedIds,
+    game.events,
+    game.youId,
+    game.players,
+    canType,
+    share,
+    ownedSpellingPrompts.length,
+    last?.text,
+    current?.name,
+  ]);
 
   if (game.status === 'lobby' || game.status === 'starting') {
     const randomStarter = Boolean(game.randomStarter);
@@ -540,47 +852,80 @@ export function GameBoard({
     );
   }
 
+  const baseIdx = Math.max(0, game.turnIndex);
+  const rotatedPlayers = game.players.map(
+    (_, offset) => game.players[(baseIdx + offset) % game.players.length]
+  );
+  const activeQueue = rotatedPlayers.filter((p) => p.active && !p.paused);
+  const orderedRoster = [
+    ...activeQueue,
+    ...rotatedPlayers.filter((p) => !p.active || p.paused),
+  ];
+  const gridColsClass =
+    orderedRoster.length <= 2
+      ? 'cols-2'
+      : orderedRoster.length === 3
+        ? 'cols-3'
+        : 'cols-4';
+
   return (
     <main id="main-content" className="play-layout">
       <ContinuationCountdown game={game} now={now + serverOffset.current} />
 
       <aside className="players-panel" inert={Boolean(game.continuation || game.startCountdown)}>
         <div className="panel-heading">
-          <h2>เพื่อนในวง</h2>
+          <h2>ลำดับคิวในวง</h2>
           <span className="count-pill">{game.players.length}</span>
         </div>
         <div className="players-list">
-          {game.players.map((p, i) => (
-            <div
-              key={p.id}
-              className={`player-row ${game.status === 'playing' && p.id === current?.id ? 'current' : ''} ${p.paused ? 'paused' : !p.active ? 'eliminated' : ''}`}
-            >
-              <span className={`avatar color-${i % 4}`} aria-hidden="true">
-                {p.name.slice(0, 1)}
-              </span>
-              <div>
-                <strong>
-                  {p.name} {p.id === game.youId && share && <small>(คุณ)</small>}
-                </strong>
-                <small>
-                  {p.paused
-                    ? 'พักตรวจคำ'
-                    : game.status === 'playing' && p.id === current?.id
-                      ? 'กำลังเชื่อมคำ'
-                      : !p.active
-                        ? 'ตกรอบเซ็ตนี้'
-                        : `เซ็ตนี้ ${p.setScore} แต้ม`}
-                </small>
+          {orderedRoster.map((p) => {
+            const origIdx = game.players.findIndex((x) => x.id === p.id);
+            const queuePos = activeQueue.findIndex((x) => x.id === p.id);
+            const isCurr =
+              game.status === 'playing' &&
+              p.id === current?.id &&
+              p.active &&
+              !p.paused;
+            const isNext =
+              game.status === 'playing' &&
+              activeQueue.length > 1 &&
+              queuePos === 1;
+            return (
+              <div
+                key={p.id}
+                className={`player-row ${isCurr ? 'current' : ''} ${isNext ? 'next-up' : ''} ${p.paused ? 'paused' : !p.active ? 'eliminated' : ''} ${p.id === game.youId && share ? 'is-you' : ''}`}
+              >
+                <span
+                  className={`avatar color-${origIdx % 4}`}
+                  aria-hidden="true"
+                >
+                  {p.paused ? 'พัก' : !p.active ? '×' : queuePos + 1}
+                </span>
+                <div>
+                  <strong>
+                    {p.name} {p.id === game.youId && share && <small>(คุณ)</small>}
+                  </strong>
+                  <small>
+                    {p.paused
+                      ? 'พักตรวจคำ'
+                      : isCurr
+                        ? 'กำลังเชื่อมคำ'
+                        : isNext
+                          ? 'คนถัดไป'
+                          : !p.active
+                            ? 'ตกรอบเซ็ตนี้'
+                            : `เซ็ตนี้ ${p.setScore} แต้ม`}
+                  </small>
+                </div>
+                <span className="player-score">
+                  {p.score}
+                  <small>แต้มสะสม</small>
+                </span>
+                {isCurr && <span className="turn-pill">ถึงตา</span>}
+                {!p.active && <span className="out-pill">ตกรอบ</span>}
               </div>
-              <span className="player-score">
-                {p.score}
-                <small>แต้มสะสม</small>
-              </span>
-              {game.status === 'playing' && p.id === current?.id && (
-                <span className="turn-pill">ถึงตา</span>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="room-mini">
@@ -642,22 +987,80 @@ export function GameBoard({
         </div>
       </aside>
 
-      <section className="board-main" inert={Boolean(game.continuation || game.startCountdown)}>
+      <section
+        className={`board-main ${isYourOnlineTurn ? 'state-online-turn' : isYouOut ? 'state-you-out' : debating ? 'state-challenge' : isHostPaused ? 'state-paused' : ''} ${flashEvent ? `flash-${flashEvent}` : ''}`}
+        inert={Boolean(game.continuation || game.startCountdown)}
+      >
+        {toast && (
+          <div
+            key={toast.id}
+            className={`game-event-toast tone-${toast.tone}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="toast-icon" aria-hidden="true">
+              {toast.tone === 'turn' ? (
+                <Zap size={16} />
+              ) : toast.tone === 'danger' ? (
+                <Skull size={16} />
+              ) : toast.tone === 'warn' ? (
+                <Flag size={16} />
+              ) : (
+                <Trophy size={16} />
+              )}
+            </span>
+            <div className="toast-body">
+              <strong>{toast.title}</strong>
+              {toast.detail && <small>{toast.detail}</small>}
+            </div>
+            <button
+              type="button"
+              className="toast-close"
+              aria-label="ปิดการแจ้งเตือน"
+              onClick={() => setToast(null)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         <div className="board-topline">
-          <span className="live-chip">
-            <span className="small-dot green" aria-hidden="true" />
+          <span
+            className={`live-chip ${game.status === 'ended' ? 'is-ended' : debating ? 'is-challenge' : isHostPaused ? 'is-paused' : isYouOut ? 'is-out' : isYourOnlineTurn ? 'is-your-turn' : isWaitingOthers ? 'is-waiting' : ''}`}
+          >
+            <span className="small-dot" aria-hidden="true" />
             {game.status === 'ended'
               ? 'พักตรวจคำ / จบช่วง'
               : debating
                 ? 'โหมดชาเลนจ์ · ไม่จำกัดเวลา'
                 : isHostPaused
                   ? 'คุณพักตรวจคำ · เพื่อนกำลังเล่น'
-                  : 'วงกำลังเล่น'}
+                  : isYouOut
+                    ? 'คุณตกรอบ · ดูเพื่อนเล่น'
+                    : isYourOnlineTurn
+                      ? 'ถึงตาคุณแล้ว!'
+                      : isWaitingOthers && current
+                        ? `รอ ${current.name}`
+                        : 'วงกำลังเล่น'}
           </span>
           <div className="board-topline-actions">
             <span>
               {game.manual ? 'ผู้เล่นตรวจคำเอง' : `รอตรวจ ${game.pending} คำ`}
             </span>
+            <button
+              type="button"
+              className="text-button board-sound-toggle"
+              aria-pressed={soundEnabled}
+              aria-label={soundEnabled ? 'ปิดเสียงแจ้งเตือน' : 'เปิดเสียงแจ้งเตือน'}
+              title={soundEnabled ? 'ปิดเสียงแจ้งเตือน' : 'เปิดเสียงแจ้งเตือน'}
+              onClick={toggleSound}
+            >
+              {soundEnabled ? (
+                <Volume2 size={15} aria-hidden="true" />
+              ) : (
+                <VolumeX size={15} aria-hidden="true" />
+              )}
+            </button>
             {isHostPaused ? (
               <button
                 type="button"
@@ -720,26 +1123,53 @@ export function GameBoard({
           <span>เหลือ {game.players.filter((p) => p.active).length} คน</span>
         </div>
 
-        <div className="mobile-turn-strip" aria-label="คิวผู้เล่น">
-          {game.players.map((p, i) => {
-            const isCurr = game.status === 'playing' && p.id === current?.id;
+        <div
+          className={`mobile-turn-strip ${gridColsClass}`}
+          aria-label="ลำดับคิวผู้เล่น"
+        >
+          {orderedRoster.map((p) => {
+            const origIdx = game.players.findIndex((x) => x.id === p.id);
+            const queuePos = activeQueue.findIndex((x) => x.id === p.id);
+            const isCurr =
+              game.status === 'playing' &&
+              p.id === current?.id &&
+              p.active &&
+              !p.paused;
+            const isNext =
+              game.status === 'playing' &&
+              activeQueue.length > 1 &&
+              queuePos === 1;
+            const isYou = p.id === game.youId && share;
             return (
               <div
                 key={p.id}
-                className={`mobile-turn-chip ${isCurr ? 'current' : ''} ${p.paused ? 'paused' : !p.active ? 'eliminated' : ''}`}
+                className={`mobile-turn-chip ${isCurr ? 'current' : ''} ${isNext ? 'next-up' : ''} ${p.paused ? 'paused' : !p.active ? 'eliminated' : ''} ${isYou ? 'is-you' : ''}`}
+                title={
+                  p.paused
+                    ? `${p.name} (พักตรวจคำ)`
+                    : !p.active
+                      ? `${p.name} (ตกรอบ)`
+                      : isCurr
+                        ? `${p.name} — ถึงตา`
+                        : isNext
+                          ? `${p.name} — ถัดไป`
+                          : `${p.name} — ลำดับที่ ${queuePos + 1}`
+                }
               >
-                <span className={`avatar color-${i % 4}`} aria-hidden="true">
-                  {p.name.slice(0, 1)}
+                <span
+                  className={`mobile-turn-order ${isCurr ? 'current' : isNext ? 'next-up' : p.paused ? 'paused' : !p.active ? 'out' : `color-${origIdx % 4}`}`}
+                  aria-hidden="true"
+                >
+                  {p.paused
+                    ? 'พัก'
+                    : !p.active
+                      ? 'ออก'
+                      : `${queuePos + 1}`}
                 </span>
                 <span className="mobile-turn-name">
                   {p.name}
-                  {p.id === game.youId && share ? ' (คุณ)' : ''}
                 </span>
-                {isCurr && <span className="mobile-turn-badge">ถึงตา</span>}
-                {p.paused && <span className="mobile-turn-badge paused">พัก</span>}
-                {!p.active && !p.paused && (
-                  <span className="mobile-turn-badge out">ออก</span>
-                )}
+                {isYou && <span className="mobile-turn-you">คุณ</span>}
               </div>
             );
           })}
@@ -844,8 +1274,24 @@ export function GameBoard({
         )}
 
         {game.status === 'ended' && !game.continuation && (
-          <div className="results-card">
-            <Trophy size={26} aria-hidden="true" />
+          <div
+            className={`results-card ${
+              game.competition?.setComplete
+                ? 'is-victory'
+                : game.result
+                  ? 'is-elimination'
+                  : 'is-paused'
+            }`}
+          >
+            <span className="results-icon" aria-hidden="true">
+              {game.competition?.setComplete ? (
+                <Trophy size={26} />
+              ) : game.result ? (
+                <Skull size={26} />
+              ) : (
+                <PauseCircle size={26} />
+              )}
+            </span>
             <div>
               <h2>
                 {game.competition?.setComplete
@@ -948,91 +1394,140 @@ export function GameBoard({
           </div>
         )}
 
-        <div className="current-word-card">
-          <div className="current-word-label">
-            <span>{last?.playerId ? 'ต่อจากคำนี้' : 'คำตั้งต้นของวง'}</span>
-            <span
-              className={`check-label ${last?.check === 'valid' ? 'verified' : ''}`}
-            >
-              {verificationLabel(last)}
-            </span>
-          </div>
-
-          <div className="word-and-clock">
-            <div
-              key={last?.id ?? 'seed'}
-              className="current-word-text word-tile-stage"
-            >
-              <h1>{last?.text}</h1>
-              {last?.syllables && (
-                <div className="syllable-chips">
-                  {last.syllables.map((s, i) => (
-                    <span key={i}>{s}</span>
-                  ))}
+        {game.status === 'playing' ? (
+          <section className="halo-stage-section" aria-label="คำปัจจุบันและเวลา">
+            {(() => {
+              const wordLen = last?.text.length ?? 0;
+              const sizeClass =
+                wordLen > 18 ? 'is-long' : wordLen > 10 ? 'is-medium' : '';
+              const urgent = urgentTurn;
+              const circumference = 615.75;
+              const dashOffset =
+                remaining === null
+                  ? 0
+                  : circumference * (1 - Math.min(1, remaining / game.turnSeconds));
+              const ringStateClass = urgent
+                ? 'is-urgent'
+                : debating
+                  ? 'is-challenge'
+                  : isYouOut
+                    ? 'is-you-out'
+                    : isYourOnlineTurn
+                      ? 'is-your-turn'
+                      : isWaitingOthers
+                        ? 'is-waiting'
+                        : 'is-active';
+              return (
+                <div
+                  className={`halo-ring-wrap ${ringStateClass} ${flashEvent ? `ring-flash-${flashEvent}` : ''}`}
+                  aria-label={
+                    sending
+                      ? 'พักเวลา กำลังส่งคำ'
+                      : remaining === null
+                        ? 'ไม่จับเวลา'
+                        : `เหลือ ${remaining} วินาที`
+                  }
+                >
+                  <svg
+                    className="halo-ring-svg"
+                    viewBox="0 0 220 220"
+                    aria-hidden="true"
+                  >
+                    <circle className="halo-track" cx="110" cy="110" r="98" />
+                    <circle
+                      className="halo-progress"
+                      cx="110"
+                      cy="110"
+                      r="98"
+                      strokeDasharray={circumference}
+                      strokeDashoffset={dashOffset}
+                    />
+                  </svg>
+                  <div
+                    key={last?.id ?? 'seed'}
+                    className="halo-word-inner word-tile-stage"
+                  >
+                    <span className="halo-timer-pill">
+                      {sending
+                        ? 'กำลังส่ง'
+                        : debating
+                          ? 'ชาเลนจ์'
+                          : isYourOnlineTurn
+                            ? remaining === null
+                              ? 'ตาคุณ · ∞'
+                              : `ตาคุณ · ${String(remaining).padStart(2, '0')} วิ`
+                            : remaining === null
+                              ? '∞ ไม่จับเวลา'
+                              : `${String(remaining).padStart(2, '0')} วิ`}
+                    </span>
+                    <h1 className={`halo-word-title ${sizeClass}`}>{last?.text}</h1>
+                    {last?.syllables && (
+                      <div className="halo-syllables">
+                        {last.syllables.map((s, i) => (
+                          <span key={i}>{s}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
+              );
+            })()}
+            <div className="halo-meta-bar">
+              <span>
+                คำที่ {game.wordCount} ·{' '}
+                {last?.playerId
+                  ? playerName(game, last.playerId)
+                  : game.manual
+                    ? 'ผู้เล่น'
+                    : 'ฐานคำ'}
+              </span>
+              <span
+                className={`check-label ${last?.check === 'valid' ? 'verified' : ''}`}
+              >
+                {verificationLabel(last)}
+              </span>
+            </div>
+          </section>
+        ) : (
+          <div className="current-word-card">
+            <div className="current-word-label">
+              <span>{last?.playerId ? 'คำล่าสุดในเซ็ต' : 'คำตั้งต้นของวง'}</span>
+              <span
+                className={`check-label ${last?.check === 'valid' ? 'verified' : ''}`}
+              >
+                {verificationLabel(last)}
+              </span>
             </div>
 
-            {game.status === 'playing' && (
+            <div className="word-and-clock">
               <div
-                className={`clock ${remaining !== null && remaining <= 5 ? 'urgent' : ''}`}
-                aria-label={
-                  sending
-                    ? 'พักเวลา กำลังส่งคำ'
-                    : remaining === null
-                      ? 'ไม่จับเวลา'
-                      : `เหลือ ${remaining} วินาที`
-                }
+                key={last?.id ?? 'seed'}
+                className="current-word-text word-tile-stage"
               >
-                <svg viewBox="0 0 112 112" aria-hidden="true">
-                  <circle className="clock-track" cx="56" cy="56" r="48" />
-                  <circle
-                    className="clock-progress"
-                    cx="56"
-                    cy="56"
-                    r="48"
-                    strokeDasharray="301.59"
-                    strokeDashoffset={
-                      remaining === null
-                        ? 0
-                        : 301.59 * (1 - Math.min(1, remaining / game.turnSeconds))
-                    }
-                  />
-                </svg>
-                <div>
-                  <strong>
-                    {debating
-                      ? 'พัก'
-                      : remaining === null
-                        ? '∞'
-                        : String(remaining).padStart(2, '0')}
-                  </strong>
-                  <span>
-                    {sending
-                      ? 'กำลังส่งคำ'
-                      : debating
-                        ? 'ชาเลนจ์'
-                        : remaining === null
-                          ? 'ไม่จับเวลา'
-                          : 'วินาที'}
-                  </span>
-                </div>
+                <h1>{last?.text}</h1>
+                {last?.syllables && (
+                  <div className="syllable-chips">
+                    {last.syllables.map((s, i) => (
+                      <span key={i}>{s}</span>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </div>
 
-          <div className="current-word-footer">
-            <span>
-              คำของ{' '}
-              {last?.playerId
-                ? playerName(game, last.playerId)
-                : game.manual
-                  ? 'ผู้เล่น'
-                  : 'ฐานคำ'}
-            </span>
-            <span>คำที่ {game.wordCount}</span>
+            <div className="current-word-footer">
+              <span>
+                คำของ{' '}
+                {last?.playerId
+                  ? playerName(game, last.playerId)
+                  : game.manual
+                    ? 'ผู้เล่น'
+                    : 'ฐานคำ'}
+              </span>
+              <span>คำที่ {game.wordCount}</span>
+            </div>
           </div>
-        </div>
+        )}
 
         <ChallengePanel
           key={game.challenge?.id ?? `open:${last?.id}`}
@@ -1262,10 +1757,27 @@ export function GameBoard({
           </div>
         )}
 
-        {game.status === 'playing' && !debating && !isHostPaused && (
+        {game.status === 'playing' && !debating && !isHostPaused && isYouOut && (
+          <div className="submit-area relay-dock is-eliminated" role="status">
+            <div className="eliminated-dock-banner">
+              <span className="eliminated-dock-icon" aria-hidden="true">
+                <Skull size={18} />
+              </span>
+              <div>
+                <strong>คุณตกรอบในเซ็ตนี้แล้ว</strong>
+                <small>
+                  กำลังดู {current?.name ?? 'เพื่อน'} ต่อคำ · เหลือ{' '}
+                  {game.players.filter((p) => p.active).length} คน
+                </small>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {game.status === 'playing' && !debating && !isHostPaused && !isYouOut && (
           <div
             key={isTurn ? `turn-${game.turnNumber}` : 'waiting'}
-            className={`submit-area ${isTurn ? 'is-your-turn' : 'waiting-turn'}`}
+            className={`submit-area relay-dock ${isTurn ? 'is-your-turn' : 'waiting-turn'} ${isYourOnlineTurn ? 'is-online-turn' : ''} ${urgentTurn && canType ? 'is-urgent' : ''}`}
           >
             <div className="your-turn">
               <span
@@ -1277,14 +1789,26 @@ export function GameBoard({
               <strong>
                 {isTurn
                   ? share
-                    ? `ถึงตาของคุณแล้ว (${current?.name})`
-                    : `ถึงตาของ ${current?.name} แล้ว`
-                  : `รอ ${current?.name} เชื่อมคำ`}
+                    ? `ถึงตาคุณแล้ว! (${current?.name})`
+                    : `ถึงตา ${current?.name}`
+                  : `รอ ${current?.name}`}
               </strong>
-              {isTurn && <span className="your-turn-pill">พิมพ์เลย</span>}
+              {isTurn && (
+                <span className="your-turn-pill">
+                  {urgentTurn && canType ? 'รีบพิมพ์!' : 'พิมพ์เลย'}
+                </span>
+              )}
+              <button
+                type="button"
+                className="text-button muted mobile-inline-pass"
+                disabled={!canType || busy}
+                onClick={() => send('pass', { turn: game.turnNumber })}
+              >
+                <SkipForward size={14} aria-hidden="true" /> ยอมแพ้
+              </button>
             </div>
 
-            <form onSubmit={submit} className="word-form">
+            <form onSubmit={submit} className="word-form relay-capsule">
               <label className="sr-only" htmlFor="next-word">
                 คำที่จะเชื่อม
               </label>
@@ -1329,7 +1853,7 @@ export function GameBoard({
               </div>
             )}
 
-            <div className="input-footnote">
+            <div className={`input-footnote ${sending ? 'is-sending' : ''}`}>
               <span>{sending ? 'พักเวลาไว้ รอรับคำ…' : ''}</span>
               <button
                 type="button"
