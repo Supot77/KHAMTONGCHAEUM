@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CHECKER_INIT_KEY } from './checker-board';
+import { parseRoomFromSearch, sanitizeRoomCode } from '@/lib/invite';
 
 type Props = {
   busy: boolean;
@@ -59,6 +60,13 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
 
   useEffect(() => {
     try {
+      const invitedCode = parseRoomFromSearch(window.location.search);
+      if (invitedCode) {
+        setMode('online');
+        setJoin(true);
+        setCode(invitedCode);
+        setStep(2);
+      }
       const savedName = localStorage.getItem(NICKNAME_KEY);
       if (savedName) {
         setName(savedName);
@@ -405,11 +413,7 @@ export function Home({ busy, configured, connect, onSetup }: Props) {
                         maxLength={6}
                         autoComplete="off"
                         value={code}
-                        onChange={(e) =>
-                          setCode(
-                            e.target.value.toUpperCase().replace(/[^A-Z2-9]/g, '')
-                          )
-                        }
+                        onChange={(e) => setCode(sanitizeRoomCode(e.target.value))}
                       />
                     </>
                   )}

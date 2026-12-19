@@ -13,8 +13,11 @@ import { useRoom } from './components/use-room';
 import { Home } from './components/home';
 import { GameBoard } from './components/game-board';
 import { Dialog } from './components/dialog';
+import { LineBrowserBanner } from './components/line-browser-banner';
+import { useVisualViewportHeight } from '@/lib/mobile-ux';
 
 export default function Page() {
+  useVisualViewportHeight();
   const room = useRoom();
   const [modal, setModal] = useState<'rules' | 'setup' | 'leave' | 'close' | null>(null);
   const playing = room.game?.status === 'playing';
@@ -65,6 +68,8 @@ export default function Page() {
         </nav>
       </header>
 
+      <LineBrowserBanner />
+
       {room.error && (
         <div className="global-error" role="alert">
           <AlertCircle size={18} aria-hidden="true" />
@@ -77,6 +82,12 @@ export default function Page() {
           >
             <X size={18} aria-hidden="true" />
           </button>
+        </div>
+      )}
+
+      {room.waking && !room.connectionError && (
+        <div className="waking-banner" role="status" aria-live="polite">
+          กำลังปลุกห้อง…
         </div>
       )}
 

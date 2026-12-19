@@ -31,6 +31,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  UserX,
 } from 'lucide-react';
 import { ChallengePanel } from './challenge-panel';
 import { SpellingPromptDialog } from './spelling-prompt-dialog';
@@ -38,7 +39,9 @@ import { verificationLabel } from '@/lib/verification-label';
 import { describeElimination } from '@/lib/elimination-reason';
 import { RoundReview } from './round-review';
 import { ContinuationCountdown } from './continuation-countdown';
+import { InviteShare } from './invite-share';
 import { playerName } from '@/lib/player-name';
+import { copyTextSync, useWakeLock } from '@/lib/mobile-ux';
 import {
   playSoundCue,
   primeSoundCues,
@@ -101,6 +104,10 @@ export function GameBoard({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [toast, setToast] = useState<EventToast | null>(null);
   const [flashEvent, setFlashEvent] = useState<EventTone | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<'pass' | 'accept' | 'reject' | null>(null);
+  const [urgentAnnouncement, setUrgentAnnouncement] = useState('');
+
+  useWakeLock(game.status === 'playing' || game.status === 'starting');
 
   const submitLock = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -226,14 +233,22 @@ export function GameBoard({
     }
   }
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(game.code);
+  function copy() {
+    if (copyTextSync(game.code)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       setCopied(false);
     }
+  }
+
+  function requestTwoStep(kind: 'pass' | 'accept' | 'reject', onConfirm: () => void) {
+    if (pendingConfirm === kind) {
+      setPendingConfirm(null);
+      onConfirm();
+      return;
+    }
+    setPendingConfirm(kind);
   }
 
   const share = game.mode === 'online';
@@ -271,7 +286,18 @@ export function GameBoard({
 
   useEffect(() => {
     setText('');
+    setPendingConfirm(null);
   }, [game.roundId]);
+
+  useEffect(() => {
+    setPendingConfirm(null);
+  }, [game.turnNumber, last?.id]);
+
+  useEffect(() => {
+    if (!pendingConfirm) return;
+    const timer = setTimeout(() => setPendingConfirm(null), 3000);
+    return () => clearTimeout(timer);
+  }, [pendingConfirm]);
 
   useEffect(() => {
     if (game.status === 'playing' && isTurn && !debating) {
@@ -307,6 +333,9 @@ export function GameBoard({
     lastUrgentTick.current = tickKey;
     playSoundCue('urgent_tick', soundEnabled);
     triggerHaptic(18);
+    if (remaining === 3 || remaining === 1) {
+      setUrgentAnnouncement(`เหลือเวลา ${remaining} วินาที`);
+    }
   }, [game.status, game.roundId, game.turnNumber, canType, remaining, soundEnabled]);
 
   useEffect(() => {
@@ -411,6 +440,7 @@ export function GameBoard({
 
     if (challengeKey && challengeKey !== prev.challengeKey && game.challenge) {
       if (game.challenge.phase === 'owner') {
+        setUrgentAnnouncement(`เปิดโหมดชาเลนจ์คำว่า ${game.challenge.word}`);
         triggerToast(
           'warn',
           'เปิดโหมดชาเลนจ์!',
@@ -540,20 +570,23 @@ export function GameBoard({
           </h1>
 
           {share && (
-            <button
-              type="button"
-              className="room-code-box"
-              onClick={copy}
-              aria-label="คัดลอกรหัสห้อง"
-            >
-              <span>{copied ? 'คัดลอกรหัสห้องแล้ว' : 'รหัสห้อง (แตะเพื่อคัดลอก)'}</span>
-              <strong>{game.code}</strong>
-              {copied ? (
-                <Check size={20} aria-hidden="true" />
-              ) : (
-                <Copy size={20} aria-hidden="true" />
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                className="room-code-box"
+                onClick={copy}
+                aria-label="คัดลอกรหัสห้อง"
+              >
+                <span>{copied ? 'คัดลอกรหัสห้องแล้ว' : 'รหัสห้อง (แตะเพื่อคัดลอก)'}</span>
+                <strong>{game.code}</strong>
+                {copied ? (
+                  <Check size={20} aria-hidden="true" />
+                ) : (
+                  <Copy size={20} aria-hidden="true" />
+                )}
+              </button>
+              <InviteShare code={game.code} />
+            </>
           )}
 
           <div className="lobby-players">
@@ -562,6 +595,15 @@ export function GameBoard({
                 randomStarter && game.starterId === p.id
                   ? true
                   : !randomStarter && i === 0;
+              const isOnline =
+                !share ||
+                !game.onlineIds ||
+                game.onlineIds.includes(p.id);
+              const canKick =
+                share &&
+                game.isHost &&
+                game.status === 'lobby' &&
+                p.id !== game.hostId;
               return (
                 <div
                   key={p.id}
@@ -570,7 +612,16 @@ export function GameBoard({
                   <span className={`avatar color-${i % 4}`} aria-hidden="true">
                     {p.name.slice(0, 1)}
                   </span>
-                  <strong>{p.name}</strong>
+                  <strong className="lobby-player-name">
+                    {share && game.onlineIds && (
+                      <span
+                        className={`presence-dot ${isOnline ? 'is-online' : 'is-offline'}`}
+                        aria-label={isOnline ? 'ออนไลน์' : 'ออฟไลน์'}
+                        title={isOnline ? 'ออนไลน์' : 'ออฟไลน์'}
+                      />
+                    )}
+                    {p.name}
+                  </strong>
                   <span className="lobby-player-tags">
                     {isStarter && (
                       <span className="starter-pill">
@@ -584,6 +635,18 @@ export function GameBoard({
                       <span className="ready-label">
                         <Check size={14} aria-hidden="true" /> พร้อม
                       </span>
+                    )}
+                    {canKick && (
+                      <button
+                        type="button"
+                        className="text-button danger-text lobby-kick-btn"
+                        disabled={busy}
+                        aria-label={`นำ ${p.name} ออกจากห้อง`}
+                        onClick={() => void send('kick', { targetId: p.id })}
+                      >
+                        <UserX size={14} aria-hidden="true" />
+                        นำออก
+                      </button>
                     )}
                   </span>
                 </div>
@@ -944,6 +1007,34 @@ export function GameBoard({
               </button>
             )
           )}
+          {share &&
+            (game.status === 'playing' ||
+              (game.status === 'ended' && !game.competition?.setComplete)) && (() => {
+              const abandonVotes = game.abandonVotes ?? [];
+              const voted = abandonVotes.includes(game.youId);
+              const eligibleCount = game.onlineIds?.length
+                ? Math.max(
+                    2,
+                    new Set([...game.onlineIds, ...abandonVotes]).size
+                  )
+                : game.players.length;
+              return (
+                <button
+                  type="button"
+                  className={`text-button ${voted ? 'abandon-active' : 'muted'}`}
+                  disabled={busy}
+                  aria-pressed={voted}
+                  onClick={() => void send('abandon', { vote: !voted })}
+                >
+                  <RotateCcw size={15} aria-hidden="true" />{' '}
+                  {voted
+                    ? `ยกเลิกโหวตยุติ (${abandonVotes.length}/${eligibleCount})`
+                    : abandonVotes.length > 0
+                      ? `โหวตยุติรอบ (${abandonVotes.length}/${eligibleCount})`
+                      : 'โหวตยุติรอบ'}
+                </button>
+              );
+            })()}
           <button
             type="button"
             className="text-button muted"
@@ -969,6 +1060,9 @@ export function GameBoard({
         className={`board-main ${isYourOnlineTurn ? 'state-online-turn' : isYouOut ? 'state-you-out' : debating ? 'state-challenge' : isHostPaused ? 'state-paused' : ''} ${flashEvent ? `flash-${flashEvent}` : ''}`}
         inert={Boolean(game.continuation || game.startCountdown)}
       >
+        <div className="sr-only" aria-live="assertive" aria-atomic="true">
+          {urgentAnnouncement}
+        </div>
         {toast && (
           <div
             key={toast.id}
@@ -1222,6 +1316,13 @@ export function GameBoard({
                 </button>
               )
             )}
+          </div>
+        )}
+
+        {share && game.offlineHost && (
+          <div className="offline-host-banner" role="status">
+            <AlertCircle size={16} aria-hidden="true" />
+            <span>เจ้าของห้องขาดการเชื่อมต่อ ระบบจะโอนสิทธิ์ให้อัตโนมัติ</span>
           </div>
         )}
 
@@ -1778,11 +1879,15 @@ export function GameBoard({
               )}
               <button
                 type="button"
-                className="text-button muted mobile-inline-pass"
+                className={`text-button mobile-inline-pass ${pendingConfirm === 'pass' ? 'confirm-danger-chip' : 'muted'}`}
                 disabled={!canType || busy}
-                onClick={() => send('pass', { turn: game.turnNumber })}
+                aria-label={pendingConfirm === 'pass' ? 'กดอีกครั้งเพื่อยืนยันยอมแพ้' : 'ยอมแพ้'}
+                onClick={() =>
+                  requestTwoStep('pass', () => void send('pass', { turn: game.turnNumber }))
+                }
               >
-                <SkipForward size={14} aria-hidden="true" /> ยอมแพ้
+                <SkipForward size={14} aria-hidden="true" />{' '}
+                {pendingConfirm === 'pass' ? 'ยืนยัน?' : 'ยอมแพ้'}
               </button>
             </div>
 
@@ -1821,11 +1926,14 @@ export function GameBoard({
               <span>{sending ? 'พักเวลาไว้ รอรับคำ…' : ''}</span>
               <button
                 type="button"
-                className="text-button muted"
+                className={`text-button ${pendingConfirm === 'pass' ? 'confirm-danger-chip' : 'muted'}`}
                 disabled={!canType || busy}
-                onClick={() => send('pass', { turn: game.turnNumber })}
+                onClick={() =>
+                  requestTwoStep('pass', () => void send('pass', { turn: game.turnNumber }))
+                }
               >
-                <SkipForward size={16} aria-hidden="true" /> ยอมแพ้ตกรอบ
+                <SkipForward size={16} aria-hidden="true" />{' '}
+                {pendingConfirm === 'pass' ? 'กดอีกครั้งเพื่อยืนยันยอมแพ้' : 'ยอมแพ้ตกรอบ'}
               </button>
             </div>
           </div>
@@ -1841,19 +1949,25 @@ export function GameBoard({
               <div className="word-actions">
                 <button
                   type="button"
-                  className="text-button"
+                  className={`text-button ${pendingConfirm === 'accept' ? 'confirm-ok-chip' : ''}`}
                   disabled={busy}
-                  onClick={() => send('accept', { wordId: last.id })}
+                  onClick={() =>
+                    requestTwoStep('accept', () => void send('accept', { wordId: last.id }))
+                  }
                 >
-                  <Check size={16} aria-hidden="true" /> รับรองคำ
+                  <Check size={16} aria-hidden="true" />{' '}
+                  {pendingConfirm === 'accept' ? 'กดอีกครั้งเพื่อยืนยัน' : 'รับรองคำ'}
                 </button>
                 <button
                   type="button"
-                  className="text-button danger-text"
+                  className={`text-button danger-text ${pendingConfirm === 'reject' ? 'confirm-danger-chip' : ''}`}
                   disabled={busy}
-                  onClick={() => send('reject', { wordId: last.id })}
+                  onClick={() =>
+                    requestTwoStep('reject', () => void send('reject', { wordId: last.id }))
+                  }
                 >
-                  <Undo2 size={16} aria-hidden="true" /> ตัดสินว่าผิด
+                  <Undo2 size={16} aria-hidden="true" />{' '}
+                  {pendingConfirm === 'reject' ? 'ยืนยันตัดสินผิด?' : 'ตัดสินว่าผิด'}
                 </button>
               </div>
             </div>

@@ -14,7 +14,10 @@ export type RoundResult = {loserId:string;reason:'duplicate'|'not_noun'|'human'|
 export const SUBMISSION_GRACE_MS=3000;
 export const SUBMISSION_LEASE_MS=35000;
 export const START_COUNTDOWN_MS=3000;
+export const ENGINE_VERSION='1.0.0';
 export type Game = {
+  engineVersion?:string;
+  abandonVotes?:string[];
   departedPlayers?:{id:string;name:string}[];
   submission?:{id:string;actorId:string;playerId:string;turn:number;roundId:string;text:string;remainingMs:number|null;until:number}|null;
   setsPerRound?:3|5;
@@ -129,7 +132,7 @@ export function createGame(code:string,mode:Mode,names:string[],hostHash:string,
   if(new Set(clean).size!==clean.length) throw new Error('ชื่อผู้เล่นต้องไม่ซ้ำกัน');
   if(![0,15,30,45,60].includes(seconds)) throw new Error('เวลาต้องเป็น 15, 30, 45, 60 วินาที หรือปิดเวลา');
   const players=clean.map((name,i)=>({id:crypto.randomUUID(),name,tokenHash:i===0?hostHash:''}));
-  return {setsPerRound,randomStarter,starterId:null,startCountdown:null,roundNumber:0,result:null,reviews:{},pausedIds:[],code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
+  return {engineVersion:ENGINE_VERSION,abandonVotes:[],setsPerRound,randomStarter,starterId:null,startCountdown:null,roundNumber:0,result:null,reviews:{},pausedIds:[],code,mode,status:'lobby',hostId:players[0].id,players,chain:[],events:[],roundId:crypto.randomUUID(),turnIndex:0,turnNumber:0,deadline:null,turnSeconds:seconds,manual:false,aiError:null,nextCheckAt:0,lease:null,processed:[],createdAt:now,notice:null};
 }
 function deadline(game:Game,now:number) { return game.turnSeconds ? now+game.turnSeconds*1000:null; }
 export function startRound(game:Game,seed:{text:string;syllables:string[]},now=Date.now(),roll?:()=>number,withCountdown=false) {
@@ -139,7 +142,7 @@ export function startRound(game:Game,seed:{text:string;syllables:string[]},now=D
   prepareCompetition(game);
   if(sameSet){game.archiveWords=previous;game.carriedWords=surviving;}
   else game.carriedWords=[];
-  game.roundNumber=game.competition!.round;game.submission=null;game.result=null;game.challenge=null;game.continuation=null;game.startCountdown=null;game.releasedWords=[];game.pausedIds=[];
+  game.roundNumber=game.competition!.round;game.submission=null;game.result=null;game.challenge=null;game.continuation=null;game.startCountdown=null;game.releasedWords=[];game.pausedIds=[];game.abandonVotes=[];
   game.roundId=crypto.randomUUID(); game.chain=[{id:crypto.randomUUID(),text,playNumber:0,playerId:null,previousId:null,syllables,check:'valid',at:now}];
   game.events=[];
   const active=playingIds(game);
@@ -183,16 +186,19 @@ export function advanceTimeout(game:Game,now=Date.now()):boolean {
   game.notice=`${game.players[game.turnIndex].name} หมดเวลา — ตกรอบจากเซ็ตนี้`;return true;
 }
 export function assertTurn(game:Game,actorId:string,expectedTurn:number,now:number,graceMs=0) {
-  advanceStartCountdown(game,now);
   if(game.status!=='playing') throw new Error('รอให้เริ่มเกมก่อน');
-  if(game.startCountdown) throw new Error('กำลังนับถอยหลัง เตรียมตัวเริ่มเกม');
+  const pendingCountdown=game.startCountdown;
+  const countdownElapsed=Boolean(pendingCountdown&&now>=pendingCountdown.at);
+  if(pendingCountdown&&!countdownElapsed) throw new Error('กำลังนับถอยหลัง เตรียมตัวเริ่มเกม');
+  const effectiveDeadline=countdownElapsed?deadline(game,pendingCountdown!.at):game.deadline;
   if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))throw new Error('กำลังชาเลนจ์ รอผลก่อนต่อคำ');
   if(game.submission)throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
-  if(game.deadline!==null&&now>=game.deadline+graceMs) throw new Error('หมดเวลาแล้ว รออัปเดตตาปัจจุบัน');
+  if(effectiveDeadline!==null&&now>=effectiveDeadline+graceMs) throw new Error('หมดเวลาแล้ว รออัปเดตตาปัจจุบัน');
   if(expectedTurn!==game.turnNumber) throw new Error('ตาเปลี่ยนแล้ว กรุณาส่งคำอีกครั้ง');
   if(game.pausedIds?.includes(actorId)) throw new Error('กำลังพักตรวจคำ กดกลับเข้าเกมก่อนส่งคำ');
   if(game.mode==='online'&&game.players[game.turnIndex].id!==actorId) throw new Error('ยังไม่ถึงตาของคุณ');
   if(game.mode==='shared'&&actorId!==game.hostId) throw new Error('ใช้เครื่องที่สร้างเกมเพื่อส่งคำ');
+  if(countdownElapsed) advanceStartCountdown(game,now);
 }
 export function expireSubmission(game:Game,now:number):boolean {
   const pending=game.submission;if(!pending||now<pending.until)return false;
@@ -234,6 +240,7 @@ export function rollback(game:Game,wordId:string,reason:'duplicate'|'human'|'not
   const name=(id:string|null)=>playerName(game,id);
   const removed=game.chain.splice(index);
   game.events.push({id:crypto.randomUUID(),at:now,reason,duplicateKind:reason==='duplicate'?(match?'word':'syllable'):undefined,turn:word.playNumber??index,previousTurn:prev.playNumber??game.chain.findIndex(w=>w.id===prev.id),previousPlayerId:prev.playerId,previousPlayerName:name(prev.playerId),resumeId:neighbor.id,word:word.text,wordId:word.id,previous:prev.text,previousId:prev.id,playerName:name(word.playerId),playerId:word.playerId!,syllables,explanation:reason==='not_noun'?word.analysis?.reason:undefined,suggestions:reason==='not_noun'?word.analysis?.suggestions:undefined,reusable:removed.slice(1).map(w=>({text:w.text,playerName:name(w.playerId)})),removed});
+  if(game.events.length>50)game.events=game.events.slice(-50);
   finishRound(game,word.playerId!,reason,now);
   game.turnIndex=Math.max(0,game.players.findIndex(p=>p.id===word.playerId));game.turnNumber++;game.deadline=game.status==='playing'?deadline(game,now):null;game.notice=null;
 }
@@ -370,7 +377,53 @@ export function scoreboard(game:Game) {
   const playing=playingIds(game),paused=game.pausedIds??[];
   return game.players.map(p=>({id:p.id,name:p.name,score:game.competition?.totals[p.id]??0,setScore:game.competition?.setPoints[p.id]??0,roundScore:game.competition?.roundPoints[p.id]??0,active:playing.includes(p.id),paused:paused.includes(p.id),pending:game.chain.filter(w=>w.playerId===p.id&&w.check!=='valid').length}));
 }
-export function publicGame(game:Game,revision:number,youId:string,now=Date.now()) {
+export function nextDeadlineAt(game:Game):number|null {
+  const candidates:number[]=[];
+  if(game.submission)candidates.push(game.submission.until);
+  if(game.continuation)candidates.push(game.continuation.at);
+  if(game.startCountdown)candidates.push(game.startCountdown.at);
+  if(game.status==='playing'){
+    if(game.challenge?.deadline!==null&&game.challenge?.deadline!==undefined)candidates.push(game.challenge.deadline);
+    if(game.deadline!==null)candidates.push(game.deadline+SUBMISSION_GRACE_MS);
+  }
+  return candidates.length?Math.min(...candidates):null;
+}
+export function kickLobbyPlayer(game:Game,targetId:string):{id:string;name:string} {
+  if(game.mode!=='online'||game.status!=='lobby')throw new Error('นำผู้เล่นออกได้เฉพาะในหน้าห้องรอออนไลน์เท่านั้น');
+  if(targetId===game.hostId)throw new Error('ไม่สามารถนำเจ้าของห้องออกได้');
+  const target=game.players.find(p=>p.id===targetId);
+  if(!target)throw new Error('ไม่พบผู้เล่นนี้ในห้องรอ');
+  game.players=game.players.filter(p=>p.id!==targetId);
+  if(game.starterId===targetId)game.starterId=null;
+  game.abandonVotes=(game.abandonVotes??[]).filter(id=>id!==targetId);
+  game.notice=`${target.name} ถูกนำออกจากห้องรอ`;
+  return {id:target.id,name:target.name};
+}
+export function resetToLobby(game:Game,notice:string|null=null){
+  game.submission=null;game.startCountdown=null;game.continuation=null;game.abandonVotes=[];
+  if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase)){game.challenge.phase='cancelled';game.challenge.deadline=null;}
+  game.roundId=crypto.randomUUID();game.status='lobby';game.starterId=null;game.pausedIds=[];game.deadline=null;game.lease=null;game.aiError=null;game.nextCheckAt=0;
+  if(notice!==null)game.notice=notice;
+}
+export function voteAbandonRound(game:Game,playerId:string,vote:boolean,onlineIds:string[]):{abandoned:boolean;votes:string[];eligible:string[]} {
+  if(game.mode!=='online')throw new Error('โหวตยุติรอบใช้ได้เฉพาะห้องออนไลน์เท่านั้น');
+  if(game.status==='lobby'||game.status==='starting'||(game.status==='ended'&&game.competition?.setComplete))throw new Error('ยังไม่มีรอบที่กำลังเล่นให้โหวตยุติ');
+  if(!game.players.some(p=>p.id===playerId))throw new Error('คุณไม่ได้อยู่ในห้องนี้');
+  const validIds=new Set(game.players.map(p=>p.id));
+  const current=new Set((game.abandonVotes??[]).filter(id=>validIds.has(id)));
+  if(vote)current.add(playerId);else current.delete(playerId);
+  const votes=[...current];
+  game.abandonVotes=votes;
+  const onlineSet=new Set(onlineIds.filter(id=>validIds.has(id)));
+  const eligible=game.players.filter(p=>onlineSet.has(p.id)||current.has(p.id)).map(p=>p.id);
+  if(eligible.length>=2&&eligible.every(id=>current.has(id))){
+    resetToLobby(game,'ผู้เล่นทุกคนโหวตยุติรอบและกลับหน้าห้องรอแล้ว');
+    return {abandoned:true,votes:[],eligible};
+  }
+  return {abandoned:false,votes,eligible};
+}
+export type PublicGameMeta = { onlineIds?: string[]; offlineHost?: boolean };
+export function publicGame(game:Game,revision:number,youId:string,now=Date.now(),meta?:PublicGameMeta) {
   const {processed,lease,players,archiveWords,carriedWords,submission,...safe}=game;
   const isPaused=Boolean(game.pausedIds?.includes(youId));
   const reviewing=(game.status==='ended'&&!game.continuation)||(isPaused&&!game.competition?.setComplete);
@@ -380,7 +433,9 @@ export function publicGame(game:Game,revision:number,youId:string,now=Date.now()
   const spellingPrompts=reviewPool.filter(isWordSpellingPrompt).map(w=>({id:w.id,text:w.text,playerId:w.playerId!,playNumber:w.playNumber??0,reason:w.analysis?.reason??'',suggestions:w.analysis!.suggestions.filter(s=>normalize(s)!==normalize(w.text)),syllables:w.syllables}));
   const uncertainWords=reviewPool.filter(w=>!isWordSpellingPrompt(w)).map(w=>({id:w.id,text:w.text,playerId:w.playerId!,playNumber:w.playNumber??0,reason:w.analysis?.reason??'',suggestions:w.analysis?.suggestions??[],syllables:w.syllables}));
   const pendingWords=['playing','ended'].includes(game.status)?(game.status==='ended'?roundWords(game):game.chain).filter(w=>w.playerId&&!w.manual&&w.check!=='valid').map(w=>({id:w.id,text:w.text,playerId:w.playerId!,check:w.check,languageStatus:w.languageStatus??'queued'})):[];
-  return {...safe,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:game.startCountdown?[]:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],spellingPrompts,uncertainWords,pendingWords,wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
+  const validIds=new Set(game.players.map(p=>p.id));
+  const abandonVotes=(game.abandonVotes??[]).filter(id=>validIds.has(id));
+  return {...safe,engineVersion:game.engineVersion??ENGINE_VERSION,abandonVotes,onlineIds:meta?.onlineIds,offlineHost:meta?.offlineHost??false,submission:submission?{playerId:submission.playerId,turn:submission.turn,remainingMs:submission.remainingMs,until:submission.until}:null,challenge:publicChallenge,reviews:reviewing?game.reviews??{}:{},chain:game.startCountdown?[]:['playing','ended'].includes(game.status)?game.chain.slice(-1):[],spellingPrompts,uncertainWords,pendingWords,wordCount:Math.max(0,game.chain.length-1),needsCheck:['playing','ended'].includes(game.status)&&(analysisCandidates(game).some(needsAnalysis)||requiresVerification(game)),reviewWords:reviewing?roundWords(game):[],events:game.events.map(({removed,...event})=>event),players:scoreboard(game),revision,youId,isHost:youId===game.hostId,serverNow:now,pending:reviewing?roundWords(game).filter(needsAnalysis).length:game.chain.filter(w=>w.check!=='valid').length};
 }
 export type PublicGame = ReturnType<typeof publicGame>;
 

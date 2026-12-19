@@ -1,10 +1,11 @@
 import type {DictionaryStore} from './dictionary.ts';
 import {removeRoomPlayer} from './leave-room.ts';
-import { RoomUnavailableError } from './room-lifecycle.ts';
+import { RoomUnavailableError, ONLINE_MS, HOST_OFFLINE_MS } from './room-lifecycle.ts';
 import { advanceChallenge,openChallenge,debate,readyToVote,castVote } from './challenge.ts';
 import { validateAnalysis } from './word-analysis.ts';
 import type { WordAnalysis } from './word-analysis.ts';
-import { createGame, finishRound, findChainDuplicate, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, assertSpellingPromptWord, confirmSpellingWord, validateSpellingExplanation, evaluateWords, resolveManually, appealReset, SUBMISSION_GRACE_MS } from './game.ts';
+import { createGame, finishRound, findChainDuplicate, pickRandomStarter, reserveSubmission, releaseSubmission, expireSubmission, startRound, submitWord, skipTurn, advanceTimeout, advanceContinuation, advanceStartCountdown, publicGame, validateName, validateWord, applyAnalyses, needsAnalysis, analysisCandidates, requiresVerification, roundWords, rollback, editUncertainWord, assertSpellingPromptWord, confirmSpellingWord, validateSpellingExplanation, evaluateWords, resolveManually, appealReset, kickLobbyPlayer, resetToLobby, voteAbandonRound, nextDeadlineAt, SUBMISSION_GRACE_MS } from './game.ts';
+import type { PublicGameMeta } from './game.ts';
 import { playerName } from './player-name.ts';
 import { activeIds, playingIds, nextActiveIndex } from './competition.ts';
 import type { Game } from './game.ts';
@@ -15,11 +16,17 @@ import { BKTree, checkSpellingLocally } from './spell-checker.ts';
 
 export interface RoomStore extends DictionaryStore {
   read(code:string):Promise<{game:Game;revision:number}|null>;
+  readSyncMeta?(code:string,tokenHash:string,now:number):Promise<{revision:number;playerId:string;hostId:string;hostLastSeen:number|null;otherOnline:boolean;nextDeadlineAt:number|null}|null>;
   insert(game:Game):Promise<boolean>;
   remove(code:string,revision:number):Promise<boolean>;
   write(code:string,revision:number,game:Game):Promise<boolean>;
   touch(code:string,now:number):Promise<boolean>;
+  touchPresence?(code:string,playerId:string,tokenHash:string,now:number):Promise<void>;
+  readPresence?(code:string):Promise<Record<string,number>>;
+  removePresence?(code:string,playerId:string):Promise<void>;
+  checkCreateLimit?(ipHash:string,now:number):Promise<{allowed:boolean;retryAfterSec:number}>;
   pruneExpired(now:number):Promise<number>;
+  pruneLimits?(now:number):Promise<number>;
   analyses(model:string,words:string[]):Promise<Record<string,WordAnalysis>>;
   nounWords?():Promise<string[]>;
   randomNoun():Promise<{text:string;analysis:WordAnalysis}|null>;
@@ -29,7 +36,31 @@ export interface RoomStore extends DictionaryStore {
   cached(model:string,words:string[]):Promise<Record<string,string[]>>;
   cache(model:string,entries:Record<string,string[]>):Promise<void>;
 }
-export type Command={action:string;code?:string;token?:string;commandId?:string;name?:unknown;names?:unknown;mode?:unknown;seconds?:unknown;setsPerRound?:unknown;randomStarter?:unknown;countdown?:unknown;text?:unknown;turn?:unknown;wordId?:unknown;eventId?:unknown;manual?:unknown;syllables?:unknown;analysis?:unknown;proposalId?:unknown;actorId?:unknown;reason?:unknown;finish?:unknown;connected?:unknown;challengeId?:unknown;useModel?:unknown;suggestedWord?:unknown;explanation?:unknown};
+export class RateLimitError extends Error {
+  readonly retryAfter:number;
+  constructor(message:string,retryAfter=1){super(message);this.retryAfter=retryAfter;}
+}
+export type CommandOptions={ipHash?:string|null;ifNoneMatch?:string|null;enforceRateLimit?:boolean};
+export type SyncResult={notModified:true;etag:string}|{notModified:false;etag:string;game:ReturnType<typeof publicGame>|{left:true}|{closed:true}};
+export function buildEtag(revision:number,playerId:string):string{
+  return `"rev-${revision}-${playerId.slice(0,8)}"`;
+}
+const ACTION_WINDOW_MS=1000;
+const ACTION_MAX_PER_WINDOW=12;
+const actionBuckets=new Map<string,number[]>();
+let lastOpportunisticPrune=0;
+function checkSeatRateLimit(hash:string,now:number){
+  if(actionBuckets.size>500){
+    for(const [key,stamps] of actionBuckets){
+      if(!stamps.length||now-stamps[stamps.length-1]>=ACTION_WINDOW_MS)actionBuckets.delete(key);
+    }
+  }
+  const recent=(actionBuckets.get(hash)??[]).filter(t=>now-t<ACTION_WINDOW_MS);
+  if(recent.length>=ACTION_MAX_PER_WINDOW)throw new RateLimitError('ส่งคำสั่งเร็วเกินไป กรุณารอสักครู่',1);
+  recent.push(now);
+  actionBuckets.set(hash,recent);
+}
+export type Command={action:string;code?:string;token?:string;commandId?:string;name?:unknown;names?:unknown;mode?:unknown;seconds?:unknown;setsPerRound?:unknown;randomStarter?:unknown;countdown?:unknown;text?:unknown;turn?:unknown;wordId?:unknown;eventId?:unknown;manual?:unknown;syllables?:unknown;analysis?:unknown;proposalId?:unknown;actorId?:unknown;targetId?:unknown;vote?:unknown;reason?:unknown;finish?:unknown;connected?:unknown;challengeId?:unknown;useModel?:unknown;suggestedWord?:unknown;explanation?:unknown};
 export async function tokenHash(token:unknown):Promise<string> {
   if(typeof token!=='string'||token.length<32||token.length>160)throw new Error('เซสชันไม่ถูกต้อง กรุณาเข้าห้องอีกครั้ง');
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
@@ -56,16 +87,60 @@ export class RoomService {
     }
     throw new Error('ห้องกำลังอัปเดต กรุณาลองอีกครั้ง');
   }
-  async command(command:Command) {
+  private computePresenceMeta(game:Game,presence:Record<string,number>,now:number):{meta:PublicGameMeta;handoverTargetId:string|null}{
+    if(game.mode!=='online'||!Object.keys(presence).length)return {meta:{},handoverTargetId:null};
+    const onlineIds=game.players.filter(p=>{const seen=presence[p.id];return seen!==undefined&&now-seen<ONLINE_MS;}).map(p=>p.id);
+    const hostSeen=presence[game.hostId];
+    const hostOffline=hostSeen!==undefined&&now-hostSeen>=HOST_OFFLINE_MS;
+    const handoverTarget=hostOffline?game.players.find(p=>p.id!==game.hostId&&onlineIds.includes(p.id)):undefined;
+    return {meta:{onlineIds,offlineHost:hostOffline},handoverTargetId:handoverTarget?.id??null};
+  }
+  async commandWithMeta(command:Command,options:CommandOptions={}):Promise<SyncResult> {
     const hash=await tokenHash(command.token);const now=this.clock();
-    if(!['create','join','leave','close','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','confirmSpelling','explainSpelling','appeal','lobby','review','confirmReview','challenge','debate','readyVote','vote','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
+    if((command.action==='read'||command.action==='heartbeat')&&options.ifNoneMatch&&this.store.readSyncMeta){
+      const code=String(command.code??'').toUpperCase();
+      if(/^[A-Z2-9]{6}$/.test(code)){
+        const meta=await this.store.readSyncMeta(code,hash,now);
+        if(meta){
+          const etag=buildEtag(meta.revision,meta.playerId);
+          const deadlineDue=meta.nextDeadlineAt!==null&&now>=meta.nextDeadlineAt;
+          if(command.action==='heartbeat'){
+            if(!await this.store.touch(code,now))throw new RoomUnavailableError();
+            await this.store.touchPresence?.(code,meta.playerId,hash,now);
+          }
+          if(!deadlineDue&&options.ifNoneMatch===etag){
+            const callerIsOnlineNonHost=command.action==='heartbeat'&&meta.playerId!==meta.hostId;
+            const handoverNeeded=Boolean(meta.hostId&&meta.hostLastSeen!==null&&now-meta.hostLastSeen>=HOST_OFFLINE_MS&&(meta.otherOnline||callerIsOnlineNonHost));
+            if(!handoverNeeded)return {notModified:true,etag};
+          }
+        }
+      }
+    }
+    const result=await this.command(command,options);
+    if('youId' in result&&typeof result.revision==='number'){
+      return {notModified:false,etag:buildEtag(result.revision,result.youId),game:result};
+    }
+    return {notModified:false,etag:'',game:result as {left:true}|{closed:true}};
+  }
+  async command(command:Command,options:CommandOptions={}) {
+    const hash=await tokenHash(command.token);const now=this.clock();
+    if(!['create','join','leave','close','kick','abandon','read','heartbeat','submit','pass','start','retry','end','reject','accept','editWord','confirmSpelling','explainSpelling','appeal','lobby','review','confirmReview','challenge','debate','readyVote','vote','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview'].includes(command.action))throw new Error('คำสั่งไม่ถูกต้อง');
+    if(options.enforceRateLimit&&command.action!=='read'&&command.action!=='heartbeat')checkSeatRateLimit(hash,now);
     if(command.action==='create') {
+      if(options.ipHash&&this.store.checkCreateLimit){
+        const limit=await this.store.checkCreateLimit(options.ipHash,now);
+        if(!limit.allowed)throw new RateLimitError('สร้างห้องถี่เกินไป กรุณารอสักครู่แล้วลองใหม่',limit.retryAfterSec);
+      }
+      if(now-lastOpportunisticPrune>=5*60*1000){
+        lastOpportunisticPrune=now;
+        try{await this.store.pruneExpired(now);}catch{/* opportunistic sweep never blocks room creation */}
+      }
       const names=command.mode==='shared'&&Array.isArray(command.names)?command.names:[command.name];
       if(names.some(n=>typeof n!=='string'))throw new Error('กรุณาใส่ชื่อผู้เล่น');
       for(let i=0;i<8;i++){
         const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const bytes=crypto.getRandomValues(new Uint8Array(6));const code=Array.from(bytes,b=>alphabet[b%alphabet.length]).join('');
         const game=createGame(code,command.mode==='shared'?'shared':'online',names as string[],hash,typeof command.seconds==='number'?command.seconds:30,now,command.setsPerRound===undefined?5:command.setsPerRound,command.randomStarter===undefined?false:command.randomStarter);
-        if(await this.store.insert(game))return publicGame(game,0,game.hostId,now);
+        if(await this.store.insert(game))return publicGame(game,0,game.hostId,now,game.mode==='online'?{onlineIds:[game.hostId],offlineHost:false}:undefined);
       }
       throw new Error('สร้างรหัสห้องไม่ได้ กรุณาลองอีกครั้ง');
     }
@@ -81,9 +156,29 @@ export class RoomService {
     if(command.action==='read'||command.action==='heartbeat'){
       let row=await this.store.read(code);if(!row)throw new RoomUnavailableError();
       const player=row.game.players.find(p=>p.tokenHash===hash);if(!player)throw new RoomUnavailableError('คุณออกจากห้องนี้แล้ว กรุณาเข้าห้องอีกครั้ง');
-      if(command.action==='heartbeat'&&!await this.store.touch(code,now))throw new RoomUnavailableError();
-      if((row.game.submission&&now>=row.game.submission.until)||(row.game.continuation&&now>=row.game.continuation.at)||(row.game.startCountdown&&now>=row.game.startCountdown.at)||(row.game.status==='playing'&&((row.game.challenge?.deadline!==null&&row.game.challenge?.deadline!==undefined&&now>=row.game.challenge.deadline)||(row.game.deadline!==null&&now>=row.game.deadline)))){const updated=await this.mutate(code,g=>{advanceContinuation(g,now);advanceStartCountdown(g,now);advanceChallenge(g,now);advanceTimeout(g,now);});row={game:updated.game,revision:updated.revision};}
-      return publicGame(row.game,row.revision,player.id,now);
+      if(command.action==='heartbeat'){
+        if(!await this.store.touch(code,now))throw new RoomUnavailableError();
+        await this.store.touchPresence?.(code,player.id,hash,now);
+      }
+      const presence=this.store.readPresence?await this.store.readPresence(code):{};
+      const {meta,handoverTargetId}=this.computePresenceMeta(row.game,presence,now);
+      const deadlineDue=nextDeadlineAt(row.game)!==null&&now>=nextDeadlineAt(row.game)!;
+      if(deadlineDue||handoverTargetId){
+        const updated=await this.mutate(code,g=>{
+          advanceContinuation(g,now);
+          advanceStartCountdown(g,now);
+          advanceChallenge(g,now);
+          advanceTimeout(g,now);
+          if(handoverTargetId&&g.mode==='online'&&g.hostId===row!.game.hostId&&g.players.some(p=>p.id===handoverTargetId)){
+            const nextHost=g.players.find(p=>p.id===handoverTargetId)!;
+            g.hostId=nextHost.id;
+            g.notice=`โอนสิทธิ์เจ้าของห้องให้ ${nextHost.name} อัตโนมัติ (เจ้าของห้องเดิมออฟไลน์)`;
+          }
+        });
+        row={game:updated.game,revision:updated.revision};
+      }
+      const finalMeta=handoverTargetId?this.computePresenceMeta(row.game,presence,now).meta:meta;
+      return publicGame(row.game,row.revision,player.id,now,finalMeta);
     }
     if(typeof command.commandId!=='string'||command.commandId.length<8||command.commandId.length>80)throw new Error('ไม่พบรหัสคำสั่ง กรุณาลองอีกครั้ง');
     if(command.action==='confirmReview')return this.confirmReview(code,hash,command);
@@ -100,6 +195,8 @@ export class RoomService {
       openingRoundId=row.game.roundId;
       opening=await this.store.randomNoun();if(!opening)throw new Error('ฐานคำยังไม่มีคำนามที่ใช้ได้ เลือกให้ผู้เล่นตั้งคำแรกหรือเพิ่มคำนามในฐานก่อน');
     }
+    const presenceForAbandon=command.action==='abandon'&&this.store.readPresence?await this.store.readPresence(code):{};
+    let kickedPlayerId:string|null=null;
     const updated=await this.mutate(code,game=>{
       expireSubmission(game,now);
       if(game.submission&&['pass','challenge','accept','reject','editWord','confirmSpelling','explainSpelling','appeal','pauseReview'].includes(command.action))throw new Error('กำลังส่งคำ กรุณารอผลก่อน');
@@ -125,7 +222,17 @@ export class RoomService {
       if(command.action==='debate')debate(game,actor,command.text,command.finish===true,now);
       if(command.action==='readyVote')readyToVote(game,actor,host);
       if(command.action==='vote')castVote(game,actor,command.connected,now);
-      if(['start','retry','end','reject','accept','appeal','lobby','confirmReview','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview'].includes(command.action)&&!host)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
+      if(['start','retry','end','reject','accept','appeal','lobby','confirmReview','pickStarter','starterMode','turnSeconds','pauseReview','resumeReview','kick'].includes(command.action)&&!host)throw new Error('คำสั่งนี้สำหรับเจ้าของห้องเท่านั้น');
+      if(command.action==='kick'){
+        const target=kickLobbyPlayer(game,String(command.targetId??''));
+        kickedPlayerId=target.id;
+      }
+      if(command.action==='abandon'){
+        const onlineIds=Object.keys(presenceForAbandon).length
+          ?game.players.filter(p=>presenceForAbandon[p.id]!==undefined&&now-presenceForAbandon[p.id]<ONLINE_MS).map(p=>p.id)
+          :game.players.map(p=>p.id);
+        voteAbandonRound(game,player.id,command.vote!==false,onlineIds);
+      }
       if(command.action==='turnSeconds'){
         if(game.status!=='lobby')throw new Error('เปลี่ยนเวลาต่อตาได้ในหน้าห้องรอเท่านั้น');
         const secs=Number(command.seconds);
@@ -199,7 +306,7 @@ export class RoomService {
           game.notice=`${player.name} ตรวจคำเสร็จและกลับเข้าเกมแล้ว`;
         }
       }
-      if(command.action==='lobby'){game.submission=null;game.startCountdown=null;if(game.challenge&&!['resolved','cancelled'].includes(game.challenge.phase))game.challenge.phase='cancelled';game.roundId=crypto.randomUUID();game.status='lobby';game.starterId=null;game.pausedIds=[];game.deadline=null;game.lease=null;game.aiError=null;game.nextCheckAt=0;}
+      if(command.action==='lobby'){resetToLobby(game);}
       if(command.action==='editWord'){
         const target=game.chain.find(w=>w.id===command.wordId);
         if(!target)throw new Error('ไม่พบคำที่ต้องการแก้');
@@ -220,7 +327,12 @@ export class RoomService {
       game.processed=[...game.processed,command.commandId!].slice(-300);return player.id;
     });
     if(!await this.store.touch(code,now))throw new RoomUnavailableError();
-    return publicGame(updated.game,updated.revision,updated.value,now);
+    if(command.action==='join')await this.store.touchPresence?.(code,updated.value,hash,now);
+    if(kickedPlayerId)await this.store.removePresence?.(code,kickedPlayerId);
+    if(updated.game.mode==='online'&&updated.game.players.some(p=>p.id===updated.value))await this.store.touchPresence?.(code,updated.value,hash,now);
+    const presence=this.store.readPresence?await this.store.readPresence(code):{};
+    const {meta}=this.computePresenceMeta(updated.game,presence,now);
+    return publicGame(updated.game,updated.revision,updated.value,now,meta);
   }
   async leaveCommand(code:string,hash:string):Promise<{left:true}>{
     for(let attempt=0;attempt<10;attempt++){
@@ -231,7 +343,7 @@ export class RoomService {
         if(await this.store.remove(code,row.revision))return {left:true};
       }else{
         removeRoomPlayer(row.game,player.id,this.clock());
-        if(await this.store.write(code,row.revision,row.game)){await this.store.touch(code,this.clock());return {left:true};}
+        if(await this.store.write(code,row.revision,row.game)){await this.store.removePresence?.(code,player.id);await this.store.touch(code,this.clock());return {left:true};}
       }
     }
     throw new Error('ห้องกำลังอัปเดต กรุณาลองออกจากห้องอีกครั้ง');

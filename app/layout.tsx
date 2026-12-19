@@ -19,6 +19,7 @@ const sarabun = Sarabun({
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  interactiveWidget: 'resizes-content',
   themeColor: '#f3f4fe',
 };
 

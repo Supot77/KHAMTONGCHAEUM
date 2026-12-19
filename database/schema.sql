@@ -68,3 +68,31 @@ SELECT word,analysis,source,model,policy,updated_at FROM (
  SELECT *,ROW_NUMBER() OVER (PARTITION BY word ORDER BY CASE WHEN source='players' THEN 0 ELSE 1 END,updated_at DESC,model,policy) AS rank
  FROM word_analysis_cache
 ) AS ranked WHERE rank=1 ON CONFLICT(word) DO NOTHING;
+-- statement-breakpoint
+-- Lightweight presence tracking kept outside rooms.data to avoid CAS races and revision bumps.
+CREATE TABLE IF NOT EXISTS room_presence (
+  code TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  last_seen BIGINT NOT NULL,
+  PRIMARY KEY (code, player_id)
+);
+-- statement-breakpoint
+CREATE INDEX IF NOT EXISTS room_presence_code_token_idx ON room_presence(code, token_hash);
+-- statement-breakpoint
+-- Lightweight sync metadata for ETag/304 fast-path without reading full rooms.data blobs.
+CREATE TABLE IF NOT EXISTS room_meta (
+  code TEXT PRIMARY KEY,
+  revision INTEGER NOT NULL DEFAULT 0,
+  next_deadline_at BIGINT,
+  host_id TEXT NOT NULL DEFAULT ''
+);
+-- statement-breakpoint
+-- Atomic IP-hash rate limit for room creation (never stores raw IP addresses).
+CREATE TABLE IF NOT EXISTS creation_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at BIGINT NOT NULL
+);
+-- statement-breakpoint
+CREATE INDEX IF NOT EXISTS creation_limits_reset_idx ON creation_limits(reset_at);

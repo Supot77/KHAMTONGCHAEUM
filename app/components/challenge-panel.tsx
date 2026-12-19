@@ -193,6 +193,14 @@ export function ChallengePanel({ game, busy, send }: Props) {
               <Vote size={18} aria-hidden="true" /> ผู้เล่นที่เหลือโหวตตัดสิน (
               {challenge.votesCast}/{challenge.voterIds.length} คน)
             </p>
+            {(() => {
+              const awaiting = voters.filter((p) => !challenge.votedIds.includes(p.id));
+              return awaiting.length > 0 ? (
+                <p className="challenge-awaiting">
+                  กำลังรอ: {awaiting.map((p) => p.name).join(', ')}
+                </p>
+              ) : null;
+            })()}
             {shared && (
               <label className="field-label">
                 ผู้โหวต
@@ -210,36 +218,47 @@ export function ChallengePanel({ game, busy, send }: Props) {
               </label>
             )}
             {shared || challenge.voterIds.includes(game.youId) ? (
-              <div className="challenge-actions">
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={busy}
-                  onClick={() =>
-                    send('vote', {
-                      challengeId: challenge.id,
-                      actorId: voterId,
-                      connected: true,
-                    })
-                  }
-                >
-                  เชื่อมกัน
-                </button>
-                <button
-                  type="button"
-                  className="button subtle"
-                  disabled={busy}
-                  onClick={() =>
-                    send('vote', {
-                      challengeId: challenge.id,
-                      actorId: voterId,
-                      connected: false,
-                    })
-                  }
-                >
-                  ไม่เชื่อมกัน
-                </button>
-              </div>
+              <>
+                {!shared && challenge.youVote !== null && (
+                  <p className="challenge-ready-note" role="status">
+                    <CheckCircle2 size={16} aria-hidden="true" /> คุณโหวตแล้ว:{' '}
+                    <strong>{challenge.youVote ? 'เชื่อมกัน' : 'ไม่เชื่อมกัน'}</strong>{' '}
+                    (เปลี่ยนใจได้ก่อนโหวตครบ)
+                  </p>
+                )}
+                <div className="challenge-actions">
+                  <button
+                    type="button"
+                    className={`button ${!shared && challenge.youVote === true ? 'primary' : shared ? 'primary' : 'subtle'}`}
+                    aria-pressed={!shared ? challenge.youVote === true : undefined}
+                    disabled={busy}
+                    onClick={() =>
+                      send('vote', {
+                        challengeId: challenge.id,
+                        actorId: voterId,
+                        connected: true,
+                      })
+                    }
+                  >
+                    เชื่อมกัน
+                  </button>
+                  <button
+                    type="button"
+                    className={`button ${!shared && challenge.youVote === false ? 'primary' : 'subtle'}`}
+                    aria-pressed={!shared ? challenge.youVote === false : undefined}
+                    disabled={busy}
+                    onClick={() =>
+                      send('vote', {
+                        challengeId: challenge.id,
+                        actorId: voterId,
+                        connected: false,
+                      })
+                    }
+                  >
+                    ไม่เชื่อมกัน
+                  </button>
+                </div>
+              </>
             ) : (
               <p>รอเพื่อนที่เหลือโหวตตัดสิน</p>
             )}
