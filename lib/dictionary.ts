@@ -24,7 +24,8 @@ function entry(row:SqlRow):DictionaryEntry{
   const category=CATEGORIES.includes(a.category!)?a.category!:'uncertain';
   analysis={syllables:Array.isArray(a.syllables)?a.syllables.filter((s):s is string=>typeof s==='string').slice(0,160).map(s=>s.slice(0,200)):[],category,
    nounType:category==='noun'&&NOUN_TYPES.includes(a.nounType!)&&a.nounType!=='none'?a.nounType!:(category==='noun'?'common':'none'),
-   reason:typeof a.reason==='string'?a.reason.slice(0,500):'',suggestions:Array.isArray(a.suggestions)?a.suggestions.filter((s):s is string=>typeof s==='string').slice(0,3).map(s=>s.slice(0,200)):[],titleContext:typeof a.titleContext==='string'?a.titleContext.slice(0,300):''};
+   reason:typeof a.reason==='string'?a.reason.slice(0,500):'',suggestions:Array.isArray(a.suggestions)?a.suggestions.filter((s):s is string=>typeof s==='string').slice(0,3).map(s=>s.slice(0,200)):[],titleContext:typeof a.titleContext==='string'?a.titleContext.slice(0,300):'',
+   ...(Array.isArray(a.altMeanings)&&a.altMeanings.length?{altMeanings:a.altMeanings.slice(0,2)}:{})};
  }
  return {word,analysis,validationError,source:String(row.source),model:String(row.model),policy:String(row.policy),updatedAt:Number(row.updated_at)};
 }

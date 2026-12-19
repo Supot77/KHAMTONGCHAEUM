@@ -16,7 +16,7 @@ import {
 import { useRoom } from './use-room';
 import { playerName } from '@/lib/player-name';
 import { CATEGORIES, NOUN_TYPES, ANALYSIS_POLICY } from '@/lib/word-analysis';
-import type { WordAnalysis } from '@/lib/word-analysis';
+import type { AlternateMeaning, WordAnalysis } from '@/lib/word-analysis';
 import type {
   DictionaryEntry,
   DictionaryFilter,
@@ -37,6 +37,7 @@ const categoryLabel: Record<string, string> = {
 const nounLabel: Record<string, string> = {
   common: 'นามทั่วไป',
   proper: 'ชื่อเฉพาะ',
+  person: 'ชื่อคน',
   nominalized: 'อาการนาม',
   song: 'ชื่อเพลง',
   movie: 'ภาพยนตร์',
@@ -498,6 +499,16 @@ function DictionaryDefinition({
       <div className="dictionary-part-of-speech">
         <strong>{categoryLabel[a.category]}</strong>
         {a.category === 'noun' && <span>{nounLabel[a.nounType]}</span>}
+      {Boolean(a.altMeanings?.length) && (
+        <div className="alt-meaning-badges">
+          {a.altMeanings!.map((m, idx) => (
+            <span key={idx} className="alt-meaning-chip">
+              ความหมายที่ {idx + 2}: {categoryLabel[m.category]}
+              {m.category === 'noun' && m.nounType !== 'none' ? ` · ${nounLabel[m.nounType]}` : ''} — {m.meaning}
+            </span>
+          ))}
+        </div>
+      )}
         <span
           className={`dictionary-decision ${!entry.validationError && a.category === 'noun' ? 'accepted' : ''}`}
         >
@@ -621,6 +632,12 @@ function WordEditor({
     entry.analysis.suggestions.join(' / ')
   );
   const [titleContext, setTitleContext] = useState(entry.analysis.titleContext);
+  const firstAlt = entry.analysis.altMeanings?.[0];
+  const [hasAlt, setHasAlt] = useState(Boolean(firstAlt));
+  const [altCategory, setAltCategory] = useState<WordAnalysis['category']>(firstAlt?.category ?? 'noun');
+  const [altNounType, setAltNounType] = useState<WordAnalysis['nounType']>(firstAlt?.nounType ?? 'person');
+  const [altMeaning, setAltMeaning] = useState(firstAlt?.meaning ?? '');
+  const [altTitleContext, setAltTitleContext] = useState(firstAlt?.titleContext ?? '');
   const [busy, setBusy] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiResult, setAiResult] = useState<AiResult | null>(null);
@@ -629,20 +646,36 @@ function WordEditor({
   const [error, setError] = useState('');
   const lock = useRef(false);
 
-  const draft = (): WordAnalysis => ({
-    syllables: chunks
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    category,
-    nounType: category === 'noun' ? nounType : 'none',
-    reason,
-    suggestions: suggestions
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    titleContext,
-  });
+  const buildAltMeanings = (): AlternateMeaning[] | undefined => {
+    const extra = entry.analysis.altMeanings?.slice(1) ?? [];
+    if (!hasAlt || !altMeaning.trim()) return extra.length ? extra : undefined;
+    const alt: AlternateMeaning = {
+      category: altCategory,
+      nounType: altCategory === 'noun' ? altNounType : 'none',
+      meaning: altMeaning.trim(),
+      ...(altTitleContext.trim() ? { titleContext: altTitleContext.trim() } : {}),
+    };
+    return [alt, ...extra].slice(0, 2);
+  };
+
+  const draft = (): WordAnalysis => {
+    const altMeanings = buildAltMeanings();
+    return {
+      syllables: chunks
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      category,
+      nounType: category === 'noun' ? nounType : 'none',
+      reason,
+      suggestions: suggestions
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      titleContext,
+      ...(altMeanings?.length ? { altMeanings } : {}),
+    };
+  };
 
   async function askAi() {
     if (lock.current) return;
@@ -674,6 +707,12 @@ function WordEditor({
     setReason(a.reason);
     setSuggestions(a.suggestions.join(' / '));
     setTitleContext(a.titleContext);
+    const nextAlt = a.altMeanings?.[0];
+    setHasAlt(Boolean(nextAlt));
+    setAltCategory(nextAlt?.category ?? 'noun');
+    setAltNounType(nextAlt?.nounType ?? 'person');
+    setAltMeaning(nextAlt?.meaning ?? '');
+    setAltTitleContext(nextAlt?.titleContext ?? '');
     setApplied(true);
     setError('');
   }
@@ -685,20 +724,7 @@ function WordEditor({
     setBusy(true);
     setError('');
     try {
-      await onSave(entry, word, {
-        syllables: chunks
-          .split('/')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        category,
-        nounType: category === 'noun' ? nounType : 'none',
-        reason,
-        suggestions: suggestions
-          .split('/')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        titleContext,
-      });
+      await onSave(entry, word, draft());
     } catch (e) {
       setError(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ');
     } finally {
@@ -810,6 +836,92 @@ function WordEditor({
               />
             </label>
           )}
+
+        <section className="alt-meaning-box">
+          <div className="alt-meaning-head">
+            <label className="manual-option">
+              <input
+                type="checkbox"
+                checked={hasAlt}
+                onChange={(e) => setHasAlt(e.target.checked)}
+              />
+              <span>เพิ่มความหมายที่ 2 (เช่น ชื่อคน / คำนามอีกแบบ)</span>
+            </label>
+            {!hasAlt && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setHasAlt(true);
+                  setAltCategory('noun');
+                  setAltNounType('person');
+                  if (!altMeaning) setAltMeaning('ชื่อคน / ชื่อเล่น');
+                }}
+              >
+                + ตั้งเป็นชื่อคน
+              </button>
+            )}
+          </div>
+          {hasAlt && (
+            <>
+              <div className="dictionary-selects">
+                <label>
+                  ประเภทความหมายที่ 2
+                  <select
+                    value={altCategory}
+                    onChange={(e) => {
+                      const next = e.target.value as WordAnalysis['category'];
+                      setAltCategory(next);
+                      setAltNounType(next === 'noun' ? 'person' : 'none');
+                    }}
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {categoryLabel[c]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  ชนิดคำนาม (ความหมายที่ 2)
+                  <select
+                    value={altCategory === 'noun' ? altNounType : 'none'}
+                    disabled={altCategory !== 'noun'}
+                    onChange={(e) => setAltNounType(e.target.value as WordAnalysis['nounType'])}
+                  >
+                    {NOUN_TYPES.filter((t) => (altCategory === 'noun' ? t !== 'none' : t === 'none')).map((t) => (
+                      <option key={t} value={t}>
+                        {nounLabel[t]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label>
+                คำอธิบายความหมายที่ 2
+                <input
+                  required
+                  maxLength={300}
+                  value={altMeaning}
+                  onChange={(e) => setAltMeaning(e.target.value)}
+                  placeholder="เช่น ชื่อคน / ชื่อเล่นไทย"
+                />
+              </label>
+              {altCategory === 'noun' && ['person', 'song', 'movie', 'series'].includes(altNounType) && (
+                <label>
+                  บริบทเพิ่มเติม ({altNounType === 'person' ? 'ไม่บังคับ' : 'บังคับ'})
+                  <input
+                    required={['song', 'movie', 'series'].includes(altNounType)}
+                    maxLength={300}
+                    value={altTitleContext}
+                    onChange={(e) => setAltTitleContext(e.target.value)}
+                    placeholder={altNounType === 'person' ? 'เช่น ศิลปิน / นักกีฬา (เว้นว่างได้)' : 'ระบุศิลปิน/ผู้สร้าง'}
+                  />
+                </label>
+              )}
+            </>
+          )}
+        </section>
 
         <section className="dictionary-ai-tools">
           <h3>

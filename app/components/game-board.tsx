@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { ChallengePanel } from './challenge-panel';
 import { SpellingPromptDialog } from './spelling-prompt-dialog';
+import { MeaningPromptDialog } from './meaning-prompt-dialog';
 import { verificationLabel } from '@/lib/verification-label';
 import { describeElimination } from '@/lib/elimination-reason';
 import { RoundReview } from './round-review';
@@ -97,6 +98,8 @@ export function GameBoard({
   const [editDraft, setEditDraft] = useState('');
   const [dismissedSpelling, setDismissedSpelling] = useState<Record<string, boolean>>({});
   const [openSpellingId, setOpenSpellingId] = useState<string | null>(null);
+  const [dismissedMeaning, setDismissedMeaning] = useState<Record<string, boolean>>({});
+  const [openMeaningId, setOpenMeaningId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<{
     turn: number;
     remainingMs: number | null;
@@ -196,6 +199,25 @@ export function GameBoard({
       (p) => !dismissedSpelling[`${p.id}:${p.text}`]
     ) ??
     null;
+
+  const meaningPrompts =
+    game.status === 'playing' ? (game.meaningPrompts ?? []) : [];
+  const ownedMeaningPrompts = meaningPrompts.filter((p) =>
+    game.mode === 'shared' ? game.isHost : game.youId === p.playerId
+  );
+  const activeMeaningPrompt =
+    !activeSpellingPrompt
+      ? ownedMeaningPrompts.find((p) => p.id === openMeaningId) ??
+        ownedMeaningPrompts.find((p) => !dismissedMeaning[`${p.id}:${p.text}`]) ??
+        null
+      : null;
+
+  function closeMeaningPopup() {
+    if (!activeMeaningPrompt) return;
+    const key = `${activeMeaningPrompt.id}:${activeMeaningPrompt.text}`;
+    setOpenMeaningId(null);
+    setDismissedMeaning((prev) => ({ ...prev, [key]: true }));
+  }
 
   function closeSpellingPopup() {
     if (!activeSpellingPrompt) return;
@@ -1630,16 +1652,93 @@ export function GameBoard({
               if (ok) setOpenSpellingId(null);
               return ok;
             }}
-            onExplain={async (explanation) => {
+            onExplain={async (explanation, opts) => {
               const ok = await send('explainSpelling', {
                 wordId: activeSpellingPrompt.id,
                 explanation,
+                asPersonName: opts?.asPersonName === true,
+                keepOriginalAsAlt: opts?.keepOriginalAsAlt === true,
               });
               if (ok) setOpenSpellingId(null);
               return ok;
             }}
             onClose={closeSpellingPopup}
           />
+        )}
+
+        {activeMeaningPrompt && (
+          <MeaningPromptDialog
+            key={`${activeMeaningPrompt.id}:${activeMeaningPrompt.text}`}
+            prompt={activeMeaningPrompt}
+            ownerName={playerName(game, activeMeaningPrompt.playerId)}
+            busy={busy}
+            onSelect={async (optionIndex) => {
+              const ok = await send('confirmMeaning', {
+                wordId: activeMeaningPrompt.id,
+                optionIndex,
+              });
+              if (ok) setOpenMeaningId(null);
+              return ok;
+            }}
+            onExplain={async ({ explanation, asPersonName }) => {
+              const ok = await send('explainMeaning', {
+                wordId: activeMeaningPrompt.id,
+                explanation,
+                asPersonName,
+              });
+              if (ok) setOpenMeaningId(null);
+              return ok;
+            }}
+            onClose={closeMeaningPopup}
+          />
+        )}
+
+        {game.status === 'playing' && Boolean(meaningPrompts.length) && (
+          <section
+            className="uncertain-box"
+            aria-label="คำที่มีหลายความหมายรอยืนยัน"
+          >
+            <div className="uncertain-head">
+              <strong>
+                <AlertCircle size={18} aria-hidden="true" />
+                คำที่มีหลายความหมาย ({meaningPrompts.length})
+              </strong>
+              <span>เลือกความหมายที่ตั้งใจใช้ในตานี้</span>
+            </div>
+            <div className="uncertain-list">
+              {meaningPrompts.map((p) => {
+                const isOwner =
+                  game.mode === 'shared'
+                    ? game.isHost
+                    : game.youId === p.playerId;
+                return (
+                  <div key={p.id} className="uncertain-item">
+                    <div className="uncertain-item-top">
+                      <div>
+                        <strong>“{p.text}” ({p.options.length} ความหมาย)</strong>
+                        <small>
+                          คำของ {playerName(game, p.playerId)}
+                          {p.playNumber ? ` (ตาที่ ${p.playNumber})` : ''}
+                        </small>
+                      </div>
+                      {isOwner ? (
+                        <button
+                          type="button"
+                          className="button subtle small-button"
+                          disabled={busy || sending || debating}
+                          onClick={() => setOpenMeaningId(p.id)}
+                        >
+                          เลือกความหมาย
+                        </button>
+                      ) : (
+                        <small>รอ {playerName(game, p.playerId)} เลือกความหมาย</small>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {game.status === 'playing' && Boolean(spellingPrompts.length) && (

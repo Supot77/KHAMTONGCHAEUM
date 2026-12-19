@@ -8,6 +8,7 @@ import type { WordAnalysis } from '@/lib/word-analysis';
 const choices = [
   ['noun:common', 'คำนามทั่วไป'],
   ['noun:proper', 'ชื่อเฉพาะ'],
+  ['noun:person', 'ชื่อคน / ชื่อเล่น'],
   ['noun:nominalized', 'อาการนาม (การ/ความ)'],
   ['noun:song', 'ชื่อเพลง'],
   ['noun:movie', 'ชื่อภาพยนตร์'],
@@ -50,6 +51,12 @@ function ReviewWord({
   );
   const [context, setContext] = useState(analysis?.titleContext ?? '');
   const [note, setNote] = useState(analysis?.reason ?? '');
+  const firstAlt = analysis?.altMeanings?.[0];
+  const [hasAlt, setHasAlt] = useState(Boolean(firstAlt));
+  const [altKind, setAltKind] = useState(
+    firstAlt ? `${firstAlt.category}:${firstAlt.nounType}` : 'noun:person'
+  );
+  const [altMeaning, setAltMeaning] = useState(firstAlt?.meaning ?? '');
   const dirty = useRef(false);
 
   useEffect(() => {
@@ -62,6 +69,10 @@ function ReviewWord({
     );
     setContext(analysis?.titleContext ?? '');
     setNote(analysis?.reason ?? '');
+    const nextAlt = analysis?.altMeanings?.[0];
+    setHasAlt(Boolean(nextAlt));
+    setAltKind(nextAlt ? `${nextAlt.category}:${nextAlt.nounType}` : 'noun:person');
+    setAltMeaning(nextAlt?.meaning ?? '');
   }, [analysis, word.syllables, word.text]);
 
   const approved = Boolean(proposal && proposal.approvedId === proposal.id);
@@ -72,6 +83,17 @@ function ReviewWord({
   async function propose(event: React.FormEvent) {
     event.preventDefault();
     const [category, nounType] = kind.split(':');
+    const [altCat, altNoun] = altKind.split(':');
+    const altMeanings =
+      hasAlt && altMeaning.trim()
+        ? [
+            {
+              category: altCat,
+              nounType: altNoun,
+              meaning: altMeaning.trim(),
+            },
+          ]
+        : undefined;
     const next = {
       syllables: syllables
         .split('/')
@@ -82,6 +104,7 @@ function ReviewWord({
       reason: note.trim() || 'ผู้เล่นตรวจทานหลังจบรอบ',
       suggestions: analysis?.suggestions ?? [],
       titleContext: context.trim(),
+      ...(altMeanings ? { altMeanings } : {}),
     } as WordAnalysis;
     await send('review', { wordId: word.id, analysis: next });
   }
@@ -181,6 +204,43 @@ function ReviewWord({
             maxLength={500}
           />
         </label>
+        <div className="alt-meaning-box">
+          <label className="manual-option">
+            <input
+              type="checkbox"
+              checked={hasAlt}
+              onChange={(e) => {
+                setHasAlt(e.target.checked);
+                if (e.target.checked && !altMeaning) setAltMeaning('ชื่อคน / ชื่อเล่น');
+              }}
+            />
+            <span>เพิ่มความหมายที่ 2 (เช่น ชื่อคน)</span>
+          </label>
+          {hasAlt && (
+            <>
+              <label className="field-label">
+                ประเภทความหมายที่ 2
+                <select value={altKind} onChange={(e) => setAltKind(e.target.value)}>
+                  {choices.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field-label">
+                คำอธิบายความหมายที่ 2
+                <input
+                  value={altMeaning}
+                  onChange={(e) => setAltMeaning(e.target.value)}
+                  maxLength={300}
+                  placeholder="เช่น ชื่อคน / ชื่อเล่นไทย"
+                  required
+                />
+              </label>
+            </>
+          )}
+        </div>
         <button
           className="button subtle"
           disabled={busy || checking || proposal?.status === 'confirming'}

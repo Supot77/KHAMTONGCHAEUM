@@ -85,12 +85,6 @@ export default function Page() {
         </div>
       )}
 
-      {room.waking && !room.connectionError && (
-        <div className="waking-banner" role="status" aria-live="polite">
-          กำลังปลุกห้อง…
-        </div>
-      )}
-
       {room.connectionError && (
         <div className="connection-error" role="status">
           <span>{room.connectionError}</span>

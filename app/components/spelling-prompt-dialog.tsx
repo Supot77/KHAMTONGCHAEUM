@@ -11,7 +11,7 @@ type Props = {
   ownerName: string;
   busy: boolean;
   onConfirm: (suggestedWord: string) => Promise<boolean>;
-  onExplain: (explanation: string) => Promise<boolean>;
+  onExplain: (explanation: string, options?: { asPersonName?: boolean; keepOriginalAsAlt?: boolean }) => Promise<boolean>;
   onClose: () => void;
 };
 
@@ -26,6 +26,8 @@ export function SpellingPromptDialog({
   const [mode, setMode] = useState<'confirm' | 'explain'>('confirm');
   const [selected, setSelected] = useState(prompt.suggestions[0] ?? '');
   const [explanation, setExplanation] = useState('');
+  const [asPersonName, setAsPersonName] = useState(false);
+  const [keepOriginalAsAlt, setKeepOriginalAsAlt] = useState(false);
   const [localError, setLocalError] = useState('');
 
   async function handleConfirm() {
@@ -42,7 +44,7 @@ export function SpellingPromptDialog({
       return;
     }
     setLocalError('');
-    await onExplain(clean);
+    await onExplain(clean, { asPersonName, keepOriginalAsAlt });
   }
 
   return (
@@ -108,6 +110,26 @@ export function SpellingPromptDialog({
         </div>
       ) : (
         <form onSubmit={(e) => void handleExplain(e)}>
+          <div className="spelling-person-opts">
+            <label className="manual-option">
+              <input
+                type="checkbox"
+                checked={asPersonName}
+                onChange={(e) => setAsPersonName(e.target.checked)}
+                disabled={busy}
+              />
+              <span>เป็นชื่อคน / ชื่อเล่น</span>
+            </label>
+            <label className="manual-option">
+              <input
+                type="checkbox"
+                checked={keepOriginalAsAlt}
+                onChange={(e) => setKeepOriginalAsAlt(e.target.checked)}
+                disabled={busy}
+              />
+              <span>เก็บความหมายเดิมคู่กันในฐานคำ (2 ความหมาย)</span>
+            </label>
+          </div>
           <label className="field-label">
             อธิบายเพิ่มเติมเกี่ยวกับคำว่า “{prompt.text}”
             <textarea
@@ -117,7 +139,7 @@ export function SpellingPromptDialog({
               }
               maxLength={500}
               rows={3}
-              placeholder="เช่น เป็นชื่อเฉพาะ คำทับศัพท์ หรือความหมายของคำที่ต้องการใช้…"
+              placeholder="เช่น เป็นชื่อคน / ชื่อเล่น คำทับศัพท์ หรือความหมายที่ต้องการใช้…"
               disabled={busy}
               autoFocus
             />

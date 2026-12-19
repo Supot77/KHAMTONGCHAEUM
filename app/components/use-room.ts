@@ -26,7 +26,7 @@ async function request<T = PublicGame>(
   const action = body && typeof body === 'object' ? String((body as { action?: unknown }).action ?? '') : '';
   const longTimeout =
     ['/api/check', '/api/review'].includes(path) ||
-    (path === '/api/room' && ['confirmSpelling', 'explainSpelling'].includes(action));
+    (path === '/api/room' && ['confirmSpelling', 'explainSpelling', 'explainMeaning'].includes(action));
   const timeoutSignal = AbortSignal.timeout(longTimeout ? 55000 : 15000);
   const signal = options?.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
   const headers: Record<string, string> = {};
@@ -69,7 +69,6 @@ export function useRoom(autoCheck = true) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState('');
-  const [waking, setWaking] = useState(false);
 
   const current = useRef<Session | null>(null);
   const gameRef = useRef<PublicGame | null>(null);
@@ -97,7 +96,6 @@ export function useRoom(autoCheck = true) {
     setGame(null);
     setError(message);
     setConnectionError('');
-    setWaking(false);
     try {
       sessionStorage.removeItem(STORAGE);
     } catch {
@@ -118,7 +116,6 @@ export function useRoom(autoCheck = true) {
       return next;
     });
     setConnectionError('');
-    setWaking(false);
   }, []);
 
   const refreshProvider = useCallback(async () => {
@@ -142,11 +139,6 @@ export function useRoom(autoCheck = true) {
       document.visibilityState === 'visible' &&
       Date.now() - lastPresence.current >= PRESENCE_INTERVAL_MS;
     if (present) lastPresence.current = Date.now();
-    const wakeTimer = setTimeout(() => {
-      if (mounted.current && epochAtStart === stateEpoch.current && pollAbort.current === controller) {
-        setWaking(true);
-      }
-    }, 1200);
     try {
       const res = await request<PublicGame>(
         '/api/room',
@@ -157,25 +149,19 @@ export function useRoom(autoCheck = true) {
       if (res.notModified) {
         if (res.etag) etagRef.current = res.etag;
         setConnectionError('');
-        setWaking(false);
       } else {
         accept(res.data, res.etag);
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
       if (mounted.current && !leaving.current && current.current?.code === s.code) {
-        setWaking(false);
         if (e instanceof RoomUnavailableError) {
           resetSession(e.message);
-        } else if (e instanceof HttpStatusError && e.status === 503) {
-          setWaking(true);
-          setConnectionError(e.message);
         } else {
           setConnectionError(e instanceof Error ? e.message : 'เชื่อมต่อไม่ได้');
         }
       }
     } finally {
-      clearTimeout(wakeTimer);
       pollLock.current = false;
       if (pollAbort.current === controller) pollAbort.current = null;
     }
@@ -296,7 +282,6 @@ export function useRoom(autoCheck = true) {
       lastPresence.current = Date.now();
       setSession(s);
       setGame(next);
-      setWaking(false);
       try {
         sessionStorage.setItem(STORAGE, JSON.stringify(s));
       } catch {
@@ -454,7 +439,6 @@ export function useRoom(autoCheck = true) {
     busy,
     error,
     connectionError,
-    waking,
     connect,
     send,
     leave,
